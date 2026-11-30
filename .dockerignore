@@ -1,6 +1,7 @@
 .git
 .github
 .gitignore
+.gitattributes
 .opencode
 /Readme.md
 /AGENTS.md

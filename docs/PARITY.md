@@ -5,7 +5,7 @@ FiveFilters' public changelog (`https://www.fivefilters.org/changelogs/full-text
 ## How the work was done
 
 - **Clean-room.** No official open release of the 3.9.x source was found (third-party forks of unclear provenance exist), and no copy was used. Each item below was reimplemented from the one-line changelog description. Behaviour can therefore differ from upstream in details the changelog does not state. Where that matters, the entry says what this fork does.
-- The version string stays at 3.8. Changes are recorded under `3.8.2 (unreleased)` in `app/changelog.txt`.
+- The version string stays at 3.8. Changes are recorded under `3.8.2-hardened (2026-11-26)` in `app/changelog.txt`.
 - Every ported item has a test in `tests/` (named in the last column), run against the real endpoint code. Items checked by hand against live sites are marked *live*.
 
 Status key: **ported** (new here), **already present** (the fork already behaved this way), **exceeded** (this fork is ahead), **N/A** (does not apply to this image), **skipped** (not done, with the reason).

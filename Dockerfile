@@ -1,12 +1,15 @@
 # Full-Text RSS (FiveFilters) - maintained fork on PHP 8.4
 # Application: app/ in this repository (AGPL-3.0, forked from FiveFilters v3.8).
 # Site rules: fivefilters/ftr-site-config (CC0), pinned to the commit below.
-# Update process: see Readme.md, section "Updating".
+# Update process: see AGENTS.md, "Updating and releasing".
 
 ARG PHP_IMAGE=php:8.4-apache@sha256:95c1a1dfaaffef4bcfee563838c50620457a3c00196c4bf5ddb66934d707fea2
 ARG ALPINE_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 ARG SITE_CONFIG_REPO=https://github.com/fivefilters/ftr-site-config.git
 ARG SITE_CONFIG_COMMIT=7356cc5e57a3bcb4ed4b8a59833bc9abb22a91cb
+# The image whose source code the "sources" target collects. The default is the image this Dockerfile
+# builds. Set it to a published image (by digest) to make the source image for that image.
+ARG SOURCES_FOR=runtime-os
 
 
 FROM ${ALPINE_IMAGE} AS siteconfig
@@ -36,14 +39,60 @@ RUN apt-get update && \
     cp "$(php -r 'echo ini_get("extension_dir");')/tidy.so" /out/tidy.so
 
 
+# PHP without GNU Readline. The base image links PHP (the CLI and the Apache module) against GNU Readline,
+# which is GPL-3; the PHP License is not compatible with the GPL. Compile PHP again from the base image's
+# own source archive with the base image's own configure command, using libedit (BSD) instead, as Debian's
+# PHP packages do. Only the compiled files are taken from this stage.
+FROM ${PHP_IMAGE} AS php-build
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends apache2-dev libargon2-dev libcurl4-openssl-dev libedit-dev \
+        libonig-dev libsodium-dev libsqlite3-dev libssl-dev libxml2-dev zlib1g-dev; \
+    # The configure command the base image used, with --with-libedit for --with-readline and this repository\
+    # as the build provider. Stop if the base image changes how it builds readline support.\
+    cmd="$(php -i | sed -n 's/^Configure Command => *//p')"; \
+    case "$cmd" in *"'--with-readline'"*) ;; *) echo "The base image no longer passes --with-readline: review this stage." >&2; exit 1 ;; esac; \
+    cmd="$(printf '%s' "$cmd" | sed -e "s/'--with-readline'/'--with-libedit'/" \
+        -e "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
+    ext_dir="$(php -r 'echo ini_get("extension_dir");')"; \
+    export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"; \
+    docker-php-source extract; \
+    cd /usr/src/php; \
+    debMultiarch="$(dpkg-architecture --query DEB_BUILD_MULTIARCH)"; \
+    # https://bugs.php.net/bug.php?id=74125 (the base image keeps the link it made for this)\
+    if [ ! -d /usr/include/curl ] && [ ! -e /usr/local/include/curl ]; then ln -sT "/usr/include/$debMultiarch/curl" /usr/local/include/curl; fi; \
+    eval "$cmd"; \
+    make -j "$(nproc)"; \
+    mkdir -p /out/usr/local/bin /out/usr/lib/apache2/modules "/out$ext_dir"; \
+    install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
+    install -m 0644 libs/libphp.so /out/usr/lib/apache2/modules/libphp.so; \
+    install -m 0755 modules/opcache.so modules/sodium.so "/out$ext_dir/"; \
+    strip --strip-all /out/usr/local/bin/php "/out$ext_dir/opcache.so" "/out$ext_dir/sodium.so"; \
+    strip --strip-unneeded /out/usr/lib/apache2/modules/libphp.so; \
+    if ldd /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'libreadline|libhistory'; then \
+        echo "PHP is still linked against GNU Readline" >&2; exit 1; \
+    fi; \
+    /out/usr/local/bin/php -n -i | grep -E '^(Readline library|Configure Command) =>'
+
+
 # Prepare the Debian + Apache + PHP runtime rootfs and purge the inherited C/C++
 # build toolchain, headers, and PHP source archive before assembling the final image.
 # PHP's licence texts are copied out of the source archive first (see below).
 FROM ${PHP_IMAGE} AS runtime-os
 COPY --from=tidy-build /out/ /tmp/tidy/
+# PHP compiled with libedit (php-build stage) replaces the base image's build.
+COPY --from=php-build /out/ /
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends "$(cat /tmp/tidy/runtime-pkg)"; \
+    apt-get install -y --no-install-recommends "$(cat /tmp/tidy/runtime-pkg)" libedit2; \
+    # Nothing uses GNU Readline any more. dpkg refuses to remove it if another package depends on it.\
+    readline="$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libreadline*' 'readline-common' 2>/dev/null | awk '$1 == "installed" { print $2 }')"; \
+    [ -z "$readline" ] || dpkg --purge $readline; \
+    php -i | grep -qx 'Build Provider => https://github.com/sinerova/fivefilters-full-text-rss-docker'; \
+    if dpkg-query -W -f='${db:Status-Status}\n' 'libreadline*' 2>/dev/null | grep -qx installed \
+        || ldd /usr/local/bin/php /usr/lib/apache2/modules/libphp.so | grep -q libreadline; then \
+        echo "GNU Readline is still installed or linked" >&2; exit 1; \
+    fi; \
     # Pick up Debian security fixes that the pinned base image does not have yet. Only packages that are already\
     # installed are upgraded. Remove a package from this list once the base image carries the fix.\
     apt-get install -y --no-install-recommends --only-upgrade libzstd1; \
@@ -73,6 +122,7 @@ COPY --chown=root:root --chmod=0644 docker/php.ini /usr/local/etc/php/conf.d/zz-
 COPY --chown=root:root --chmod=0644 docker/ports.conf /etc/apache2/ports.conf
 COPY --chown=root:root --chmod=0644 docker/mpm_prefork.conf /etc/apache2/mods-available/mpm_prefork.conf
 COPY --chown=root:root --chmod=0644 docker/ftr-site.conf /etc/apache2/sites-available/000-default.conf
+COPY --chown=root:root --chmod=0644 docker/SOURCE-CODE.txt /usr/local/share/doc/SOURCE-CODE.txt
 
 WORKDIR /var/www/html
 COPY --chown=root:root --chmod=u=rwX,go=rX app/ /var/www/html/
@@ -87,13 +137,71 @@ RUN mkdir -p /var/www/html/cache/rss /var/www/html/cache/rss-with-key /var/www/h
     apache2ctl -t
 
 
+# Source code of the binaries in the image: the Debian source package of every installed package and
+# the PHP source archive (GPL and LGPL; see docs/LICENSING.md, "Source code"). Published next to the image as
+# "<tag>-source" (docker-bake.hcl). The default build does not include these stages.
+FROM ${SOURCES_FOR} AS sources-target
+
+# On the target platform: which PHP the image runs, and how it was configured.
+FROM sources-target AS sources-php-info
+USER root
+RUN set -eux; \
+    mkdir -p /out; \
+    php -r 'echo PHP_VERSION, "\n";' > /out/php-version; \
+    { echo "PHP $(php -r 'echo PHP_VERSION;'). \"Build Provider\" says who compiled it: https://github.com/docker-library/php is the"; \
+      echo "php:8.4-apache base image; https://github.com/sinerova/fivefilters-full-text-rss-docker is the php-build stage of"; \
+      echo "this image's Dockerfile (included here as Dockerfile), from the same source archive."; \
+      echo; php -i | grep -E '^(Build System|Build Provider|Compiler|Configure Command|Readline library) =>'; \
+      for v in PHP_CFLAGS PHP_CPPFLAGS PHP_LDFLAGS; do eval "f=\${$v:-}"; [ -z "$f" ] || echo "$v=$f"; done; \
+      echo; echo "Shared extensions:"; ls "$(php -r 'echo ini_get("extension_dir");')"; \
+    } > /out/BUILD-INFO.txt
+
+# On the build platform: fetch and check the sources. Fails rather than produce an incomplete set.
+FROM --platform=$BUILDPLATFORM ${PHP_IMAGE} AS sources-fetch
+COPY --from=sources-target /var/lib/dpkg/status /target/dpkg/status
+COPY --from=sources-php-info /out/ /target/php/
+COPY --chmod=0755 docker/collect-sources.sh /usr/local/bin/collect-sources
+COPY --chmod=0644 docker/sources-README.txt /out/meta/README.txt
+COPY --chmod=0644 Dockerfile /target/Dockerfile
+RUN set -eux; \
+    sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources; \
+    test "$(grep -c '^Types: deb deb-src$' /etc/apt/sources.list.d/debian.sources)" -ge 2; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends jq; \
+    # PHP: the base image's source archive, which the image's PHP was compiled from. It must be the version the image runs.\
+    test "$(cat /target/php/php-version)" = "$PHP_VERSION"; \
+    echo "$PHP_SHA256 */usr/src/php.tar.xz" | sha256sum -c -; \
+    mkdir -p /out/src/php /out/meta/php; \
+    cp /usr/src/php.tar.xz "/out/src/php/php-$PHP_VERSION.tar.xz"; \
+    cp /usr/src/php.tar.xz.asc "/out/src/php/php-$PHP_VERSION.tar.xz.asc"; \
+    cp /target/php/BUILD-INFO.txt /out/meta/php/BUILD-INFO.txt; \
+    # When this Dockerfile compiled the image's PHP, it is the build script that goes with the archive.\
+    if grep -qx 'Build Provider => https://github.com/sinerova/fivefilters-full-text-rss-docker' /target/php/BUILD-INFO.txt; then \
+        cp /target/Dockerfile /out/meta/php/Dockerfile; \
+    fi; \
+    collect-sources /target/dpkg /out/src/debian /out/meta/debian; \
+    { cd /out/src && find . -type f -printf '%P\n' | LC_ALL=C sort | xargs sha256sum; \
+      cd /out/meta && find . -type f -printf '%P\n' | LC_ALL=C sort | xargs sha256sum; } > /tmp/SHA256SUMS; \
+    mv /tmp/SHA256SUMS /out/meta/SHA256SUMS; \
+    find /out -exec touch -h -d @0 {} +
+
+FROM scratch AS sources
+ARG IMAGE_SOURCE="https://github.com/sinerova/fivefilters-full-text-rss-docker"
+LABEL org.opencontainers.image.title="Full-Text RSS (FiveFilters) - hardened fork: source code" \
+      org.opencontainers.image.description="Source code of the Debian packages and the PHP build in the image with the same tag without -source" \
+      org.opencontainers.image.source="${IMAGE_SOURCE}"
+# Two layers: the source archives (the same for both platforms when the versions match) and the lists.
+COPY --from=sources-fetch /out/src/ /sources/
+COPY --from=sources-fetch /out/meta/ /sources/
+
+
 FROM scratch
 
-# No licenses label: the image mixes several licences and one unverified data file.
-# See Readme.md, "Licence". Pass --build-arg IMAGE_SOURCE=<public repository URL> to set the source label.
+# No licenses label: the image mixes several licences.
+# See docs/LICENSING.md. Pass --build-arg IMAGE_SOURCE=<public repository URL> to set the source label.
 ARG IMAGE_SOURCE="https://github.com/sinerova/fivefilters-full-text-rss-docker"
 LABEL org.opencontainers.image.title="Full-Text RSS (FiveFilters) - hardened fork" \
-      org.opencontainers.image.description="Maintained PHP 8.4 fork of FiveFilters Full-Text RSS 3.8; bundled components carry their own licences" \
+      org.opencontainers.image.description="Maintained PHP 8.4 fork of FiveFilters Full-Text RSS 3.8; bundled components carry their own licences; source code of the binaries: the same tag with -source appended" \
       org.opencontainers.image.source="${IMAGE_SOURCE}"
 
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

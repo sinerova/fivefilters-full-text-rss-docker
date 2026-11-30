@@ -325,7 +325,7 @@ $options->max_entries_with_key = 25;
 // false - disabled
 // Changed for this fork: filtering is on for every request (was 'user'). Scripts and
 // event-handler attributes are removed by htmLawed. Set to 'user' only if a consumer
-// needs unfiltered markup (see Readme, "XSS filter").
+// needs unfiltered markup (see docs/HARDENING.md, "Limitations").
 $options->xss_filter = true;
 
 // Favour item titles in feed

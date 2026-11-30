@@ -80,7 +80,7 @@ if (!defined('_FF_FTR_INDEX')) {
   </head>
   <body>
 	<div class="container" style="width: 800px; padding-bottom: 60px;">
-	<h1 style="padding-top: 5px;">Full-Text RSS <?php echo _FF_FTR_VERSION; ?> <span style="font-size: .7em; font-weight: normal;">&mdash; from <a href="http://fivefilters.org">FiveFilters.org</a></span></h1>
+	<h1 style="padding-top: 5px;">Full-Text RSS <?php echo _FF_FTR_VERSION; ?> <span style="font-size: .7em; font-weight: normal;">&mdash; modified version of the software from <a href="http://fivefilters.org">FiveFilters.org</a></span></h1>
     <form method="get" action="makefulltextfeed.php" id="form" class="form-horizontal">
 	<fieldset>
 		<legend>Create full-text feed from feed or webpage URL</legend>
@@ -218,10 +218,10 @@ if (!defined('_FF_FTR_INDEX')) {
 	<p>Next time you load this page, it will automatically load custom_index.php instead.</p>
 	
 	<h3 id="support">Support</h3>
-	<p>Check our <a href="http://help.fivefilters.org">help centre</a> if you need help. You can also email us at <a href="mailto:help@fivefilters.org">help@fivefilters.org</a>.</p>
+	<p>This is a modified version, and FiveFilters.org does not support it. For problems with this version, see <a href="https://github.com/sinerova/fivefilters-full-text-rss-docker">github.com/sinerova/fivefilters-full-text-rss-docker</a>. For Full-Text RSS itself, FiveFilters.org has a <a href="http://help.fivefilters.org">help centre</a>.</p>
 	
 	<h3>Thank you!</h3>
-	<p>Thanks for downloading and setting up Full-Text RSS. This software is developed and maintained by FiveFilters.org. If you find it useful, but have not purchased this from us, please consider supporting us by purchasing from <a href="http://fivefilters.org/content-only/">FiveFilters.org</a>.</p>
+	<p>Thanks for setting up Full-Text RSS. Full-Text RSS is developed by FiveFilters.org. This copy is a modified version: since 2026-11-19 it has been changed and maintained at <a href="https://github.com/sinerova/fivefilters-full-text-rss-docker">github.com/sinerova/fivefilters-full-text-rss-docker</a>, which is not affiliated with FiveFilters.org. Its changes, with dates, are listed in <tt>changelog.txt</tt> in the source code. If you find Full-Text RSS useful, please consider supporting FiveFilters.org by purchasing it from <a href="http://fivefilters.org/content-only/">FiveFilters.org</a>.</p>
 
 	</div>
 
@@ -623,6 +623,7 @@ if (!defined('_FF_FTR_INDEX')) {
 	</p>
 	<p>To see if you have the latest versions, <a href="http://fivefilters.org/content-only/latest_version.php?version=<?php echo urlencode(_FF_FTR_VERSION).'&site_config='.urlencode(@$site_config_version); ?>">check for updates</a>.</p>
 	<p>If you've purchased this from FiveFilters.org, you'll receive notification when we release a new version or update the site patterns.</p>
+	<p>That check covers FiveFilters' own releases. Releases of this modified version are listed at <a href="https://github.com/sinerova/fivefilters-full-text-rss-docker/releases">github.com/sinerova/fivefilters-full-text-rss-docker/releases</a>.</p>
 	</div>	
 	
 	<!-- LICENSE TAB -->
@@ -639,8 +640,11 @@ if (!defined('_FF_FTR_INDEX')) {
 		<li>Zend: <a href="http://framework.zend.com/license/new-bsd">New BSD</a></li>
 		<li>Rolling Curl: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
 		<li>HTML5-PHP: <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
-		<li>htmLawed: <a href="http://en.wikipedia.org/wiki/GNU_Lesser_General_Public_License">LGPL v3</a></li>
-		<li>Text_LanguageDetect: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>		
+		<li>htmLawed: <a href="http://en.wikipedia.org/wiki/GNU_Lesser_General_Public_License">LGPL v3</a> or <a href="http://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GPL v2 or later</a></li>
+		<li>Text_LanguageDetect: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>
+		<li>jQuery: <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
+		<li>Bootstrap: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
+		<li>CodeMirror (admin pattern editor): <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
 	</ul>
 	</div>
 	
