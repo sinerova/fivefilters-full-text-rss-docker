@@ -1,0 +1,40 @@
+Source code for this image
+==========================
+
+This image contains programs and libraries from Debian packages, and PHP, compiled from the
+php:8.4-apache base image's PHP source archive by this image's Dockerfile (with libedit instead
+of GNU Readline). Many of them are under the GNU GPL or LGPL. Their complete
+corresponding source code is published next to the image, in the same registry repository,
+under the image's tag with "-source" appended:
+
+    ghcr.io/sinerova/fivefilters-full-text-rss:<tag>-source
+
+For example, ghcr.io/sinerova/fivefilters-full-text-rss:3.8.4-hardened-source for
+3.8.4-hardened, and latest-source for latest. It is published for the same platforms as the
+image (linux/amd64 and linux/arm64), and each platform's copy matches that platform's image.
+It holds:
+
+- the Debian source package of every Debian package installed in this image, at the
+  version installed,
+- the PHP source archive this image's PHP was compiled from, with the configure command and
+  the Dockerfile that compiled it.
+
+To copy it out:
+
+    docker create --name ftr-source ghcr.io/sinerova/fivefilters-full-text-rss:<tag>-source none
+    docker cp ftr-source:/sources ./sources
+    docker rm ftr-source
+
+The application (Full-Text RSS, GNU AGPL v3 or later) is PHP source code. It is in this image
+as-is, under /var/www/html. Its repository is
+https://github.com/sinerova/fivefilters-full-text-rss-docker.
+
+Licence texts are in this image:
+- /usr/share/doc/<package>/copyright and /usr/share/common-licenses (Debian packages)
+- /usr/local/share/doc/php (PHP, the Zend Engine and the libraries PHP bundles)
+- /var/www/html/license.txt and the licence files next to each bundled library (the application)
+
+If you build this image yourself and distribute it, you must make its source code available
+yourself. Build the "sources" target of the Dockerfile in the same build as the image (see
+docs/LICENSING.md, "Source code", in the repository), and publish it from the same place as
+the image.

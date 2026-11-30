@@ -148,6 +148,52 @@ final class LicenceFilesTest extends TestCase
         ];
     }
 
+    /**
+     * GPL and LGPL: the image distributes Debian packages and a PHP build, so their source code is published
+     * from the same place, as the "-source" image built in the same bake run as the image. The image says so.
+     */
+    public function testReleaseBuildPublishesTheSourceImageWithTheImage(): void
+    {
+        $root = __DIR__ . '/../..';
+        $bake = str_replace("\r\n", "\n", file_get_contents("$root/docker-bake.hcl"));
+        $this->assertMatchesRegularExpression('/group "default" \{\s*targets = \["all", "sources"\]/', $bake);
+        $this->assertSame(1, preg_match('/^target "sources" \{\n(.*?)\n\}/ms', $bake, $sources));
+        $this->assertStringContainsString('target = "sources"', $sources[1]);
+        $this->assertStringContainsString('"${IMAGE}:${VERSION}-source"', $sources[1]);
+        $this->assertStringContainsString('"${IMAGE}:latest-source"', $sources[1]);
+        $this->assertSame(1, preg_match('/^target "all" \{\n(.*?)\n\}/ms', $bake, $all));
+        $this->assertSame(
+            preg_match('/platforms = (\[.*\])/', $all[1], $p1) ? $p1[1] : null,
+            preg_match('/platforms = (\[.*\])/', $sources[1], $p2) ? $p2[1] : null,
+            'the source image has the same platforms as the image'
+        );
+
+        $dockerfile = str_replace("\r\n", "\n", file_get_contents("$root/Dockerfile"));
+        $this->assertMatchesRegularExpression('/^FROM scratch AS sources$/m', $dockerfile);
+        $this->assertStringContainsString('docker/SOURCE-CODE.txt /usr/local/share/doc/SOURCE-CODE.txt', $dockerfile);
+        $this->assertStringContainsString('-source', file_get_contents("$root/docker/SOURCE-CODE.txt"));
+    }
+
+    /**
+     * The base image links PHP against GNU Readline (GPL-3, incompatible with the PHP License). The image
+     * compiles PHP again with libedit and must not take the base image's PHP or keep GNU Readline.
+     */
+    public function testImageCompilesPhpWithLibeditNotGnuReadline(): void
+    {
+        $root = __DIR__ . '/../..';
+        $dockerfile = str_replace("\r\n", "\n", file_get_contents("$root/Dockerfile"));
+        $this->assertSame(1, preg_match('/^FROM \S+ AS php-build\n(.*?)\n\n/ms', $dockerfile, $build));
+        $this->assertStringContainsString('libedit-dev', $build[1]);
+        $this->assertStringNotContainsString('libreadline-dev', $build[1]);
+        $this->assertStringContainsString("s/'--with-readline'/'--with-libedit'/", $build[1]);
+        $this->assertSame(1, preg_match('/^FROM \S+ AS runtime-os\n(.*?)\n\n/ms', $dockerfile, $runtime));
+        $this->assertStringContainsString('COPY --from=php-build /out/ /', $runtime[1]);
+        $this->assertStringContainsString('libedit2', $runtime[1]);
+        $this->assertStringContainsString('dpkg --purge $readline', $runtime[1]);
+        $smoke = file_get_contents("$root/tests/container/smoke.sh");
+        $this->assertStringContainsString('Readline library => EditLine wrapper', $smoke);
+    }
+
     /** docs/, tests/, Readme.md and AGENTS.md are AGPL-3.0-or-later, like the application. */
     public function testTestSuitePackageDeclaresTheSameLicenceAsTheApplication(): void
     {
