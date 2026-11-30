@@ -44,6 +44,7 @@ Notes:
   - Text_LanguageDetect code (`app/libraries/language-detect/`): BSD 3-Clause, selected for this vendored copy (`LICENSE-BSD-3-Clause.txt`). This is not a verified copy of the original package's notice. See `NOTICE.md` there.
   - Text_LanguageDetect data `lang.dat`: **licence unverified**, separate from the code licence. Upstream provenance is unknown and shipping it does not establish permission to redistribute it.
   - See `docs/LIBRARIES.md` for versions and sources.
+- The image also contains PHP and Debian packages from the `php:8.4-apache` base image. PHP is built from source there and is under the PHP License 3.01; the Zend Engine, TSRM and the libraries PHP bundles have their own licences. Their texts are kept in `/usr/local/share/doc/php/` in the image. Each Debian package's licence is in `/usr/share/doc/<package>/copyright`.
 
 This project is not affiliated with fivefilters.org.
 ## Quick start

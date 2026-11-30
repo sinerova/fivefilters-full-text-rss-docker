@@ -38,6 +38,7 @@ RUN apt-get update && \
 
 # Prepare the Debian + Apache + PHP runtime rootfs and purge the inherited C/C++
 # build toolchain, headers, and PHP source archive before assembling the final image.
+# PHP's licence texts are copied out of the source archive first (see below).
 FROM ${PHP_IMAGE} AS runtime-os
 COPY --from=tidy-build /out/ /tmp/tidy/
 RUN set -eux; \
@@ -51,6 +52,12 @@ RUN set -eux; \
     a2dismod -f autoindex status || true; \
     echo "ServerName localhost" > /etc/apache2/conf-available/servername.conf; \
     a2enconf servername; \
+    # The base image compiles PHP from source. Its licence texts (PHP, Zend Engine, TSRM and the libraries\
+    # PHP bundles) exist only in /usr/src/php.tar.xz, which is deleted below. Keep them in /usr/local/share/doc/php.\
+    mkdir -p /usr/local/share/doc/php; \
+    tar -tJf /usr/src/php.tar.xz | grep -E '/(LICENSE|LICENCE|COPYING)[^/]*$' > /tmp/php-licence-files; \
+    tar -xJf /usr/src/php.tar.xz -C /usr/local/share/doc/php --strip-components=1 -T /tmp/php-licence-files; \
+    grep -q 'The PHP License' /usr/local/share/doc/php/LICENSE; \
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false $PHPIZE_DEPS $(dpkg-query -W -f='${Package}\n' '*-dev' 'linux-libc-dev' 2>/dev/null || true); \
     docker-php-source delete; \
     rm -rf /tmp/tidy /usr/src/* /usr/include/* /usr/local/include/* /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/*; \
