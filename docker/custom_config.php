@@ -1,6 +1,10 @@
 <?php
 /* Full-Text RSS config */
 
+// Licence: this file is a modified copy of app/config.php and, like the rest of
+// Full-Text RSS, is licensed under the GNU AGPL v3 (app/license.txt). The MIT licence
+// in LICENSE-MIT that covers the other Docker files does not apply to it.
+
 // ......IMPORTANT......................................
 // .....................................................
 // Please do not change this file (config.php) directly.

@@ -81,6 +81,7 @@ check "/UPDATING.txt is not served" '[ "$(http $BASE/UPDATING.txt)" = 403 ]'
 check "/README.txt is not served" '[ "$(http $BASE/README.txt)" = 403 ]'
 check "/admin/require_login.php is not served" '[ "$(http $BASE/admin/require_login.php)" = 403 ]'
 check "build toolchain is purged from runtime image" '! ex "command -v gcc || command -v g++ || command -v make || test -e /usr/src/php.tar.xz"'
+check "PHP licence texts are kept (PHP, Zend Engine, TSRM)" 'ex "grep -q \"The PHP License\" /usr/local/share/doc/php/LICENSE && test -s /usr/local/share/doc/php/Zend/LICENSE && test -s /usr/local/share/doc/php/TSRM/LICENSE"'
 check "admin is disabled without a password" 'ex "php -r \"require \\\"/var/www/html/config.php\\\"; exit(\\\$options->admin_credentials[\\\"password\\\"]===\\\"\\\" ? 0 : 1);\""'
 check "still healthy after requests" '[ "$(health)" = healthy ]'
 

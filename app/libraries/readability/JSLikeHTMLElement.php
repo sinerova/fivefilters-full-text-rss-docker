@@ -31,6 +31,10 @@
 *
 * @author Keyvan Minoukadeh - http://www.keyvan.net - keyvan@keyvan.net
 * @see http://fivefilters.org (the project this was written for)
+*
+* Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
+* 2026-11-26: the innerHTML setter uses mb_encode_numericentity() instead of
+* mb_convert_encoding(..., 'HTML-ENTITIES'), which is deprecated since PHP 8.2.
 */
 class JSLikeHTMLElement extends DOMElement
 {
