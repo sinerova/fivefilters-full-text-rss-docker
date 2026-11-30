@@ -23,21 +23,28 @@ This repository has several parts, and each has its own licence. The image carri
 
 | Part | Licence | Where |
 | --- | --- | --- |
-| Full-Text RSS application (fork of FiveFilters v3.8) | **GNU AGPL v3** | `app/` (see [`app/license.txt`](app/license.txt)) |
-| Docker wrapper files (`Dockerfile`, `compose.yml`, `docker-bake.hcl`, `docker/`) | **MIT** (root `LICENSE`) | repository root |
+| Full-Text RSS application (fork of FiveFilters v3.8) | **GNU AGPL v3** | `app/` (see [`app/license.txt`](app/license.txt); the same text is in the root [`LICENSE`](LICENSE)) |
+| Shipped settings, `docker/custom_config.php` | **GNU AGPL v3** (it is a modified copy of `app/config.php`) | `docker/` |
+| Docker wrapper files (`Dockerfile`, `compose.yml`, `docker-bake.hcl`, the rest of `docker/`) | **MIT** ([`LICENSE-MIT`](LICENSE-MIT)) | repository root |
 | Site rules (`fivefilters/ftr-site-config`, pinned commit) | CC0 1.0, per upstream | fetched at build time |
-| Bundled libraries | Each keeps its own licence | `app/libraries/*/` |
+| Bundled libraries | Each keeps its own licence | `app/libraries/*/`, `app/css/`, `app/js/`, `app/admin/codemirror/` |
 
 Notes:
 
-- The root [`LICENSE`](LICENSE) (MIT, Fraunhofer FKIE 2017) covers the Docker wrapper only. It does **not** automatically apply to the application or to any bundled component.
-- If you run a modified version of the AGPL application for other users over a network, AGPL section 13 requires you to offer them the source of your modified version.
+- The root [`LICENSE`](LICENSE) is the GNU AGPL v3, because most of the repository is the AGPL application. The MIT licence (Fraunhofer FKIE 2017) in [`LICENSE-MIT`](LICENSE-MIT) covers the Docker wrapper files only. Neither file changes the licence of a bundled component.
+- If you run a modified version of the AGPL application for other users over a network, AGPL section 13 requires you to offer them the source of your modified version. The web UI links to this repository; if you modify the code, change those links in `app/index.php` to point to your own source.
 - Bundled components:
   - FeedWriter (`app/libraries/feedwriter/upstream/`): GPL-3.0-or-later, mibe/FeedWriter v1.1.2 (`COPYING`, `NOTICE.md`).
   - Zend Framework 1, Cache only (`app/libraries/Zend/`): New BSD (`LICENSE.txt`).
+  - SimplePie 1.9.0 (`app/libraries/simplepie/`): BSD-3-Clause, and MIT for `src/HTTP/Response.php` (PHP-FIG). Texts in `LICENSES/`, as shipped upstream.
+  - htmLawed 1.2.15.1 (`app/libraries/htmLawed/`): LGPL-3 / GPL-2+ dual licence (`LICENSE-LGPL3`, `LICENSE-GPL2`).
+  - html5php (`app/libraries/html5php/`): MIT, with html5lib portions (`LICENSE.txt`).
+  - Apache-2.0 components: Readability (`app/libraries/readability/Readability.php`), Rolling Curl (`app/libraries/humble-http-agent/RollingCurl.php`) and Bootstrap 2.0.3 (`app/css/`, `app/js/`). Licence text: [`app/LICENSE-Apache-2.0.txt`](app/LICENSE-Apache-2.0.txt). Files changed in this fork say so in their header.
+  - CodeMirror 2.31/2.32 (`app/admin/codemirror/`): MIT (`LICENSE`).
   - Text_LanguageDetect code (`app/libraries/language-detect/`): BSD 3-Clause, selected for this vendored copy (`LICENSE-BSD-3-Clause.txt`). This is not a verified copy of the original package's notice. See `NOTICE.md` there.
   - Text_LanguageDetect data `lang.dat`: **licence unverified**, separate from the code licence. Upstream provenance is unknown and shipping it does not establish permission to redistribute it.
-  - htmLawed (LGPL-3 / GPL-2+), SimplePie (BSD-3), html5php (see its `LICENSE.txt`), Readability (Apache-2.0 header): see `docs/LIBRARIES.md`.
+  - See `docs/LIBRARIES.md` for versions and sources.
+- The image also contains PHP and Debian packages from the `php:8.4-apache` base image. PHP is built from source there and is under the PHP License 3.01; the Zend Engine, TSRM and the libraries PHP bundles have their own licences. Their texts are kept in `/usr/local/share/doc/php/` in the image. Each Debian package's licence is in `/usr/share/doc/<package>/copyright`.
 
 This project is not affiliated with fivefilters.org.
 ## Quick start

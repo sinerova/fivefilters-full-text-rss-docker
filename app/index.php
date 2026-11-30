@@ -576,12 +576,12 @@ if (!defined('_FF_FTR_INDEX')) {
 	<h3>Free Software</h3>
 	<p>Note: 'Free' as in 'free speech' (see the <a href="https://www.gnu.org/philosophy/free-sw.html">free software definition</a>)</p>
 	
-	<p>If you're the owner of this site and you plan to offer this service to others through your hosted copy, please keep a download link so users can grab a copy of the code if they 
-	want it (you can either offer a free download yourself, or link to the purchase option on fivefilters.org to support us).</p>
+	<p>If you're the owner of this site and you plan to offer this service to others through your hosted copy, please keep a download link so users can grab a copy of the code if they
+	want it. This copy is a modified version of Full-Text RSS, so the link must lead to the source code of this version (see below). If you modify it further, link to the source of your own version instead.</p>
 	
 	<p>For full details, please refer to the <a href="http://www.gnu.org/licenses/agpl-3.0.html" title="AGPLv3">license</a>.</p>
 	
-	<p>If you're not the owner of this site (ie. you're not hosting this yourself), you do not have to rely on an external service if you don't want to. You can <a href="http://fivefilters.org/content-only/#download">download your own copy</a> of Full-Text RSS under the AGPL license.</p>
+	<p>If you're not the owner of this site (ie. you're not hosting this yourself), you do not have to rely on an external service if you don't want to. You can <a href="https://github.com/sinerova/fivefilters-full-text-rss-docker">download the source code of this version</a> of Full-Text RSS under the AGPL license.</p>
 	
 	<h3>Software Components</h3>
 	<p>Full-Text RSS is written in PHP and relies on the following <strong>primary</strong> components:</p>
@@ -606,7 +606,7 @@ if (!defined('_FF_FTR_INDEX')) {
 	The code has been tested on Windows and Linux using the Apache web server. If you're a Windows user, you can try it on your own machine using <a href="http://www.uniformserver.com/">Uniform Server</a>. It has also been reported as working under IIS, but we have not tested this ourselves.</p>
 	
 	<h3 id="download">Download</h3>
-	<p>Download from <a href="http://fivefilters.org/content-only/#download">fivefilters.org</a> &mdash; old versions are available in our <a href="http://code.fivefilters.org">code repository</a>.</p>
+	<p>This is a modified version of Full-Text RSS 3.8. Its source code is at <a href="https://github.com/sinerova/fivefilters-full-text-rss-docker">github.com/sinerova/fivefilters-full-text-rss-docker</a>. The original Full-Text RSS is available from <a href="http://fivefilters.org/content-only/#download">fivefilters.org</a>.</p>
 
 	</div>
 	
@@ -628,7 +628,8 @@ if (!defined('_FF_FTR_INDEX')) {
 	<!-- LICENSE TAB -->
 	<div id="license" class="tab-pane">
 	<p><a href="http://en.wikipedia.org/wiki/Affero_General_Public_License" style="border-bottom: none;"><img src="images/agplv3.png" alt="AGPL logo" /></a></p>
-	<p>Full-Text RSS is licensed under the <a href="http://en.wikipedia.org/wiki/Affero_General_Public_License">AGPL version 3</a> &mdash; more information about why we use this license can be found on <a href="http://fivefilters.org/content-only/http://fivefilters.org/content-only/#license">FiveFilters.org</a></p> 
+	<p>Full-Text RSS is licensed under the <a href="http://en.wikipedia.org/wiki/Affero_General_Public_License">AGPL version 3</a> &mdash; more information about why we use this license can be found on <a href="http://fivefilters.org/content-only/http://fivefilters.org/content-only/#license">FiveFilters.org</a></p>
+	<p>This copy is a modified version. Its source code is at <a href="https://github.com/sinerova/fivefilters-full-text-rss-docker">github.com/sinerova/fivefilters-full-text-rss-docker</a>.</p>
 	<p>The software components in this application are licensed as follows...</p>
 	<ul>
 		<li>PHP Readability: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
