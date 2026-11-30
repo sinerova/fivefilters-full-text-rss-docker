@@ -11,10 +11,15 @@
 * JS Source: http://code.google.com/p/arc90labs-readability
 * Ported by: Keyvan Minoukadeh, http://www.keyvan.net
 * More information: http://fivefilters.org/content-only/
-* License: Apache License, Version 2.0
+* License: Apache License, Version 2.0 (text: ../../LICENSE-Apache-2.0.txt)
 * Requires: PHP5
 * Date: 2017-02-05
-* 
+*
+* Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
+* 2026-11-26: removed the mb_convert_encoding(..., 'HTML-ENTITIES') round trip and
+* replaced the remaining HTML-ENTITIES conversion with mb_encode_numericentity()
+* (HTML-ENTITIES is deprecated since PHP 8.2).
+*
 * Differences between the PHP port and the original
 * ------------------------------------------------------
 * Arc90's Readability is designed to run in the browser. It works on the DOM 
