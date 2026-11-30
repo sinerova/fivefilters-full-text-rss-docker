@@ -82,6 +82,8 @@ check "/README.txt is not served" '[ "$(http $BASE/README.txt)" = 403 ]'
 check "/admin/require_login.php is not served" '[ "$(http $BASE/admin/require_login.php)" = 403 ]'
 check "build toolchain is purged from runtime image" '! ex "command -v gcc || command -v g++ || command -v make || test -e /usr/src/php.tar.xz"'
 check "PHP licence texts are kept (PHP, Zend Engine, TSRM)" 'ex "grep -q \"The PHP License\" /usr/local/share/doc/php/LICENSE && test -s /usr/local/share/doc/php/Zend/LICENSE && test -s /usr/local/share/doc/php/TSRM/LICENSE"'
+check "PHP uses libedit, not GNU Readline (GPL-3)" 'ex "php -i | grep -qx \"Readline library => EditLine wrapper\"" && ! ex "ldd /usr/local/bin/php /usr/lib/apache2/modules/libphp.so | grep -q libreadline" && ! ex "dpkg-query -W -f=\"\\\${db:Status-Status}\\n\" \"libreadline*\" 2>/dev/null | grep -qx installed"'
+check "the image says where its source code is" 'ex "grep -q -- \"-source\" /usr/local/share/doc/SOURCE-CODE.txt"'
 check "admin is disabled without a password" 'ex "php -r \"require \\\"/var/www/html/config.php\\\"; exit(\\\$options->admin_credentials[\\\"password\\\"]===\\\"\\\" ? 0 : 1);\""'
 check "still healthy after requests" '[ "$(health)" = healthy ]'
 
