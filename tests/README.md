@@ -27,6 +27,22 @@ tests/container/smoke.sh ftr:test
 
 Checks the built image: non-root Apache, read-only root, health check, endpoints and blocked targets.
 
+## Source image check
+
+```sh
+IMAGE=ftr-local VERSION=test docker buildx bake --load amd64 amd64-sources
+tests/container/sources-check.sh ftr-local:test ftr-local:test-source linux/amd64
+```
+
+Checks that a source image holds the complete source code of the binaries in its image:
+
+- every file matches `SHA256SUMS`
+- every installed Debian package has its source package, with each file the `.dsc` lists and its checksum
+- the PHP archive is the version the image runs, and contains each shared extension it loads
+- the image contains no compiled binary that is neither from a Debian package nor from PHP's build
+
+Run it for both platforms before a release. For images published before 2026-11-30, which have no `SOURCE-CODE.txt`, set `REQUIRE_DIRECTIONS=0`.
+
 ## Not covered
 
 A live FreshRSS instance is not part of the automated suite. FreshRSS compatibility was checked manually.

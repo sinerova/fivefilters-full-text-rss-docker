@@ -13,6 +13,8 @@ Unreleased
  - Licence: the change notices in Rolling Curl and htmLawed are dated 2026-11-19, when the changes first shipped, not 2026-11-20
  - Licence: corrected Text_LanguageDetect notice. Upstream declares BSD for the whole package, including lang.dat. Its licence file now carries the copyright lines
  - Licence: docs/, tests/, Readme.md and AGENTS.md are AGPL-3.0-or-later. The web UI licence list includes jQuery, Bootstrap and CodeMirror
+ - Licence: each image is published with a "-source" image holding the source code of its Debian packages and PHP (GPL, LGPL). /usr/local/share/doc/SOURCE-CODE.txt in the image says where it is. Source images for the tags published earlier were added on 2026-11-30
+ - Licence: PHP is compiled in this image's Dockerfile from the base image's PHP source archive, with libedit (BSD) instead of GNU Readline (GPL-3, which is incompatible with the PHP License). The other configure options are the base image's. GNU Readline is no longer installed
 
 3.8.3-hardened (2026-11-29)
  - Licence: PHP's licence texts are kept in the image, in /usr/local/share/doc/php
@@ -35,12 +37,12 @@ Unreleased
  - Bug fix: &images=0 removed nothing, because the XPath used absolute paths on a detached element (3.9.7)
  - Bug fix: JSONP responses were sent without Content-Type and X-Content-Type-Options headers
  - Bug fix: PHP 8.2 to 8.4 deprecations (HTML-ENTITIES conversion, implicit nullable parameters, SimplePie class setters)
- - Hardening: feed titles and links escaped, javascript: links rejected, every resolved DNS address checked and pinned, capped gzip decompression, response, redirect, entry and multipage limits, CSRF tokens for admin login and logout, smaller image. max_entries is now 25 and default_entries 10 (were 1000 and 200). See Readme.md
+ - Hardening: feed titles and links escaped, javascript: links rejected, every resolved DNS address checked and pinned, capped gzip decompression, response, redirect, entry and multipage limits, CSRF tokens for admin login and logout, smaller image. max_entries is now 25 and default_entries 10 (were 1000 and 200). See docs/MIGRATION.md
 
 3.8.1-hardened (2026-11-19)
  - First release of this modified version: PHP 8.4 with SimplePie 1.9.0, an SSRF guard for outbound requests,
    TLS certificate verification, the XSS filter on by default, debug output for admins only, and Apache running as
-   www-data. The changes from upstream 3.8 are listed in Readme.md, "Changes from upstream"
+   www-data. The changes from upstream 3.8 are listed in docs/MIGRATION.md, "Changes from upstream"
 
 3.8.2 (unreleased)
  - Removed deprecated PHP 7.2 and 7.3 calls
