@@ -8,7 +8,7 @@ Maintained by Alexander Makarov, http://rmcreative.ru/
 Modified by Keyvan Minoukadeh for the Five Filters project: http://fivefilters.org
 
 Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker):
-- 2026-11-20: TLS certificate and host name verification turned on; request keys use
+- 2026-11-19: TLS certificate and host name verification turned on; request keys use
   spl_object_id() (PHP 8 CurlHandle objects); count() declares its int return type;
   transfers abort when the body exceeds HumbleHttpAgent::MAX_RESPONSE_BYTES.
 - 2026-11-22: the cURL error number is recorded in each request's info.

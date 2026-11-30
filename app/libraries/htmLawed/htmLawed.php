@@ -23,7 +23,7 @@
  * Licence texts: LICENSE-LGPL3 and LICENSE-GPL2 in this directory.
  *
  * Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
- * 2026-11-20: added the htmLawed class wrapper at the end of this file. Everything
+ * 2026-11-19: added the htmLawed class wrapper at the end of this file. Everything
  * else is unchanged from htmLawed 1.2.15.1 (github.com/kesar/HTMLawed, tag 1.2.15.1).
  */
 

@@ -1,46 +1,37 @@
 # Text_LanguageDetect (vendored)
 
-## Code: `LanguageDetect.php`, `LanguageDetect/*.php`
+- Package: Text_LanguageDetect, PEAR (https://pear.php.net/package/Text_LanguageDetect,
+  source at https://github.com/pear/Text_LanguageDetect).
+- Files: `LanguageDetect.php`, `LanguageDetect/*.php`, `lang.dat`, `unicode_blocks.dat`.
+- Copyright: Nicholas Pisarro, 2005-2006 (`LanguageDetect.php`, `LanguageDetect/Parser.php`);
+  Christian Weiske, 2011 (`LanguageDetect/ISO639.php`). These are the lines in the file headers.
+- Licence: BSD. The text is in `LICENSE-BSD-3-Clause.txt`, with the copyright lines above it.
 
-- Package: Text_LanguageDetect, PEAR (https://pear.php.net/package/Text_LanguageDetect).
-- Author and copyright: Nicholas Pisarro, 2005-2006 (file headers).
-- Licence selection: **BSD 3-Clause**, full text in `LICENSE-BSD-3-Clause.txt`.
+## What upstream says about the licence
 
-### What this selection is, and is not
+Checked on 2026-11-29 against the upstream repository and the links in the files:
 
-- The file header says `@license http://www.debian.org/misc/bsd.license BSD`. The PEAR
-  `package.xml` says `BSD` with a generic `opensource.org` link. Neither states the clause
-  count or the exact wording.
-- The upstream repository (`pear/Text_LanguageDetect`) has no LICENSE file.
-- `LICENSE-BSD-3-Clause.txt` is the standard 3-Clause BSD text, taken from the OSI licence
-  page. It is the licence this repository **selects** for the vendored code, on the basis
-  that the package says BSD and the 3-Clause text is the usual reading.
-- It is **not** a verified copy of the original package's licence notice. The 2005-2006
-  author's own notice has not been seen. If the original notice differs, the original
-  wording governs and this file should be replaced.
+- `LanguageDetect.php` says `@license http://www.debian.org/misc/bsd.license BSD`. That address
+  now redirects to the OSI page for the 3-Clause BSD licence.
+- The other three PHP files and PEAR's `package.xml` link `http://www.opensource.org/licenses/bsd-license.php`,
+  where OSI now shows the 2-Clause BSD licence.
+- Upstream `composer.json` declares `BSD-2-Clause`.
+- The upstream repository has no LICENSE file.
 
-### Required attribution
+So upstream says BSD, but its references point to both the 2-clause and the 3-clause wording.
+The bundled file is the 3-clause text. Its conditions include all of the 2-clause conditions,
+so keeping it meets either reading.
 
-The copyright line above and the three conditions in `LICENSE-BSD-3-Clause.txt` apply to
-the vendored code. Keep both when redistributing.
+## Data: `lang.dat` and `unicode_blocks.dat`
 
-## Data: `LanguageDetect/lang.dat`
+- PEAR's `package.xml` lists both files (`role="data"`) in the package it releases under BSD.
+  They are covered by the same licence as the code.
+- Both files are byte-identical to upstream (git blobs `c2a44f56e363` and `1f66cac728d7`), and
+  to the copies in FiveFilters' Full-Text RSS 3.8.
+- `lang.dat` holds statistics only: the 300 most frequent 3-character sequences, by rank, for
+  each of 52 languages, and Unicode block counts for 13 of them. It contains no running text.
+- The source of the training text is unknown. The upstream README says: "I don't recall where I
+  got the original data set." It adds that the data "could be generated from a few random
+  wikipedia pages from each language."
 
-**Licence: unverified. This is separate from the code selection above.**
-
-- The BSD 3-Clause selection covers the code only. It does not cover `lang.dat` and does
-  not make `lang.dat` licensed for redistribution.
-- Upstream provenance: the upstream README says the author does not remember where the
-  training data came from. It says the 3-letter frequency data "could be generated from a
-  few random Wikipedia pages".
-- Shipping it does **not** establish permission to redistribute it. Wikipedia text is
-  under CC BY-SA, but the data here is an unknown derivation, so no licence can be
-  asserted for it.
-- Impact if removed: language detection (`detect_language` and the `dc:language` element)
-  stops working.
-
-Maintainers who can establish the data's source and licence should update this notice.
-
-### Release decision
-
-The maintainer of this repository chose to redistribute `lang.dat` to keep language detection, accepting the risk. That choice does not verify the data's provenance or licence, and the data is not BSD-licensed on that basis.
+When you redistribute this code, keep the copyright lines and the licence text.

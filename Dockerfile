@@ -89,7 +89,7 @@ RUN mkdir -p /var/www/html/cache/rss /var/www/html/cache/rss-with-key /var/www/h
 
 FROM scratch
 
-# No licenses label: the image mixes several licences and one unverified data file.
+# No licenses label: the image mixes several licences.
 # See Readme.md, "Licence". Pass --build-arg IMAGE_SOURCE=<public repository URL> to set the source label.
 ARG IMAGE_SOURCE="https://github.com/sinerova/fivefilters-full-text-rss-docker"
 LABEL org.opencontainers.image.title="Full-Text RSS (FiveFilters) - hardened fork" \
