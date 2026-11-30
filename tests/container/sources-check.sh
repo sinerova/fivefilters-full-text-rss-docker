@@ -88,7 +88,7 @@ others=$(run sh -c '
 if [ -z "$others" ]; then ok "no compiled binary outside Debian packages and PHP's build"; else bad "binaries with no source in the source image:"; echo "$others" | sed 's/^/  /'; fi
 
 # 5. The image says where its source code is. Images published before 2026-11-30 (3.8.3-hardened and
-# older) do not; their release notes do. Check those with REQUIRE_DIRECTIONS=0.
+# older) do not; docs/LICENSING.md and the release notes do. Check those with REQUIRE_DIRECTIONS=0.
 if [ "${REQUIRE_DIRECTIONS:-1}" = 0 ]; then
   echo "SKIP: directions in the image (REQUIRE_DIRECTIONS=0)"
 elif run grep -q -- '-source' /usr/local/share/doc/SOURCE-CODE.txt 2>/dev/null; then

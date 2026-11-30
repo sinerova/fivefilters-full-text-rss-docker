@@ -62,6 +62,6 @@ docker rm ftr-source
 
 The image says the same in `/usr/local/share/doc/SOURCE-CODE.txt`. The application is PHP source and is in the image as it is.
 
-The tags published before 2026-11-30 (`3.8.1-hardened`, `3.8.1-hardened-test`, `3.8.2-hardened` and `3.8.3-hardened`) got their source images on that date. They were built from each image's own package list and checked with `tests/container/sources-check.sh`.
+The tags published before 2026-11-30 (`3.8.1-hardened`, `3.8.2-hardened` and `3.8.3-hardened`) got their source images on that date. Each was built from the published image itself and checked against it with `tests/container/sources-check.sh`. The test tag `3.8.1-hardened-test` was removed that day. It held the same two platform images as `3.8.1-hardened`, so `3.8.1-hardened-source` is its source code too.
 
 If you build the image and distribute it yourself, you must publish its source code too. `docker buildx bake` builds the image (target `all`) and its source image (target `sources`) in one run, from the same stages, so they match. Push both, from the same place, and keep the source image available for as long as you distribute the image. `tests/container/sources-check.sh <image> <source image> [platform]` checks a pair. It fails if any installed package lacks a source package with valid checksums, if the PHP archive is not the version the image runs, or if the image contains a compiled binary from anywhere else.
