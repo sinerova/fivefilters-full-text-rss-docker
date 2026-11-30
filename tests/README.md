@@ -30,3 +30,7 @@ Checks the built image: non-root Apache, read-only root, health check, endpoints
 ## Not covered
 
 A live FreshRSS instance is not part of the automated suite. FreshRSS compatibility was checked manually.
+
+## Licence
+
+The test suite (everything in `tests/` except `vendor/`, which Composer installs) is licensed under the GNU AGPL v3 or later, like the application. The text is in the root `LICENSE`.

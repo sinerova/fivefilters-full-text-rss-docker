@@ -2,10 +2,26 @@ FiveFilters.org: Full-Text RSS
 http://fivefilters.org/content-only/
 CHANGELOG
 ------------------------------------
-3.8.2 (unreleased)
- - Removed deprecated PHP 7.2 and 7.3 calls
- - Maintained fork (PHP 8.4). This version number is unchanged: the items below bring behaviour in line with the
-   upstream 3.9 to 3.9.13 changelog, reimplemented from its descriptions (see docs/PARITY.md in the repository).
+This is a modified version of Full-Text RSS 3.8. Since 2026-11-19 it has been changed and
+maintained at https://github.com/sinerova/fivefilters-full-text-rss-docker, which is not
+affiliated with FiveFilters.org. The entries above "3.8.2 (unreleased)" are those changes,
+dated by release; the version string in the code stays 3.8. The entries from
+"3.8.2 (unreleased)" down are FiveFilters' own changelog.
+
+Unreleased
+ - Licence: this changelog, the web UI and FeedWriter's NOTICE.md say, with dates, that this copy is a modified version. The web UI no longer says that FiveFilters.org maintains or supports it
+ - Licence: the change notices in Rolling Curl and htmLawed are dated 2026-11-19, when the changes first shipped, not 2026-11-20
+ - Licence: corrected Text_LanguageDetect notice. Upstream declares BSD for the whole package, including lang.dat. Its licence file now carries the copyright lines
+ - Licence: docs/, tests/, Readme.md and AGENTS.md are AGPL-3.0-or-later. The web UI licence list includes jQuery, Bootstrap and CodeMirror
+
+3.8.3-hardened (2026-11-29)
+ - Licence: PHP's licence texts are kept in the image, in /usr/local/share/doc/php
+ - Licence: missing licence texts added for SimplePie, htmLawed, the Apache-2.0 components (Readability, Rolling Curl, Bootstrap) and CodeMirror
+ - Licence: dated change notices in the modified third-party files (Readability, JSLikeHTMLElement, Rolling Curl, htmLawed)
+ - Licence: the web UI links to the source code of this modified version (AGPL section 13)
+
+3.8.2-hardened (2026-11-26)
+ - Behaviour brought in line with the upstream 3.9 to 3.9.13 changelog, reimplemented from its descriptions (see docs/PARITY.md in the repository)
  - New: &content=text returns plain text, wrapped at 70 characters; &content=text80 (or any width, 20 to 500) wraps there (3.9, 3.9.1)
  - New: title, author and date are read from JSON-LD Article data; skip_json_ld: yes in a site config file turns this off (3.9.7)
  - New: $options->allowed_hosts matches host names exactly or as subdomains. $options->allowed_urls is deprecated (3.9.5)
@@ -19,7 +35,16 @@ CHANGELOG
  - Bug fix: &images=0 removed nothing, because the XPath used absolute paths on a detached element (3.9.7)
  - Bug fix: JSONP responses were sent without Content-Type and X-Content-Type-Options headers
  - Bug fix: PHP 8.2 to 8.4 deprecations (HTML-ENTITIES conversion, implicit nullable parameters, SimplePie class setters)
+ - Hardening: feed titles and links escaped, javascript: links rejected, every resolved DNS address checked and pinned, capped gzip decompression, response, redirect, entry and multipage limits, CSRF tokens for admin login and logout, smaller image. max_entries is now 25 and default_entries 10 (were 1000 and 200). See Readme.md
 
+3.8.1-hardened (2026-11-19)
+ - First release of this modified version: PHP 8.4 with SimplePie 1.9.0, an SSRF guard for outbound requests,
+   TLS certificate verification, the XSS filter on by default, debug output for admins only, and Apache running as
+   www-data. The changes from upstream 3.8 are listed in Readme.md, "Changes from upstream"
+
+3.8.2 (unreleased)
+ - Removed deprecated PHP 7.2 and 7.3 calls
+ 
 3.8.1 (2017-10-31)
  - Bug fix: Systems with old ICU library produced an idn_to_ascii() error
  - Compatibility test file updated to check for DOM extension

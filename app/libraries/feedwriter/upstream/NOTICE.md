@@ -10,7 +10,8 @@ Files: `Feed.php`, `Item.php`, `RSS2.php`, `InvalidOperationException.php`, `COP
 Licence: GNU General Public License version 3 (`COPYING`). The copyright notices are kept
 in each file (Anis uddin Ahmad, 2008; Michael Bemmerl, 2010–2023).
 
-Changes made in this repository (marked so they can be reviewed against the upstream commit):
+Changes made in this repository on 2026-11-19, when these files were vendored (listed so they can be
+reviewed against the upstream commit):
 
 - `Feed.php`: added a typed private `$encoding` property (PHP 8.2+ dynamic-property deprecation).
 - `Feed.php`: `makeNode()` and `setChannelElement()` take `?array $attributes`, which PHP 8.4 requires
