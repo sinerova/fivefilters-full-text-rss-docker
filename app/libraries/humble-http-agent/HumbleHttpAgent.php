@@ -177,8 +177,7 @@ class HumbleHttpAgent
 		// return $url if there's no '#!'
 		if (strpos($url, '#!') === false) return $url;
 		// split $url and rewrite
-		// TODO: is SimplePie_IRI included?
-		$iri = new SimplePie_IRI($url);
+		$iri = new \SimplePie\IRI($url);
 		$fragment = substr($iri->fragment, 1); // strip '!'
 		$iri->fragment = null;
 		if (isset($iri->query)) {
@@ -253,10 +252,10 @@ class HumbleHttpAgent
 			return $redirect_url;
 		}
 		// absolutize redirect URL
-		$base = new SimplePie_IRI($url);
+		$base = new \SimplePie\IRI($url);
 		// remove '//' in URL path (causes URLs not to resolve properly)
 		if (isset($base->path)) $base->path = preg_replace('!//+!', '/', $base->path);
-		if ($absolute = SimplePie_IRI::absolutize($base, $redirect_url)) {
+		if ($absolute = \SimplePie\IRI::absolutize($base, $redirect_url)) {
 			$this->debug('Meta refresh redirect found (http-equiv="refresh"), new URL: '.$absolute);
 			return $absolute->get_uri();
 		}
@@ -273,7 +272,7 @@ class HumbleHttpAgent
 			}
 		}
 		if (!$found) return false;
-		$iri = new SimplePie_IRI($url);
+		$iri = new \SimplePie\IRI($url);
 		if (isset($iri->query)) {
 			parse_str($iri->query, $query);
 		} else {
@@ -507,7 +506,7 @@ class HumbleHttpAgent
 							//if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && $request->getResponseHeader('location')) {
 								$redirectURL = $response->getHeader('location');
 								if (!preg_match('!^https?://!i', $redirectURL)) {
-									$redirectURL = SimplePie_Misc::absolutize_url($redirectURL, $url);
+									$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $url);
 								}
 								if ($this->validateURL($redirectURL)) {
 									$this->debug('Redirect detected. Valid URL: '.$redirectURL);
@@ -676,7 +675,7 @@ class HumbleHttpAgent
 						if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && isset($this->requests[$orig]['location'])) {
 							$redirectURL = $this->requests[$orig]['location'];
 							if (!preg_match('!^https?://!i', $redirectURL)) {
-								$redirectURL = SimplePie_Misc::absolutize_url($redirectURL, $url);
+								$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $url);
 							}
 							if ($this->validateURL($redirectURL)) {
 								$this->debug('Redirect detected. Valid URL: '.$redirectURL);
@@ -817,7 +816,7 @@ class HumbleHttpAgent
 							if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && isset($this->requests[$orig]['location'])) {
 								$redirectURL = $this->requests[$orig]['location'];
 								if (!preg_match('!^https?://!i', $redirectURL)) {
-									$redirectURL = SimplePie_Misc::absolutize_url($redirectURL, $url);
+									$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $url);
 								}
 								if ($this->validateURL($redirectURL)) {
 									$this->debug('Redirect detected. Valid URL: '.$redirectURL);
