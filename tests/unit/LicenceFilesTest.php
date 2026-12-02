@@ -182,10 +182,18 @@ final class LicenceFilesTest extends TestCase
     {
         $root = __DIR__ . '/../..';
         $dockerfile = str_replace("\r\n", "\n", file_get_contents("$root/Dockerfile"));
-        $this->assertSame(1, preg_match('/^FROM \S+ AS php-build\n(.*?)\n\n/ms', $dockerfile, $build));
+        $this->assertSame(1, preg_match('/^FROM --platform=\$BUILDPLATFORM \S+ AS php-build\n(.*?)\n\n/ms', $dockerfile, $build));
         $this->assertStringContainsString('libedit-dev', $build[1]);
         $this->assertStringNotContainsString('libreadline-dev', $build[1]);
         $this->assertStringContainsString("s/'--with-readline'/'--with-libedit'/", $build[1]);
+        // Compiled on the build platform, but with the configure command of the target platform's base image
+        // (its --build and --with-libdir differ per platform), read in a stage that runs on the target platform.
+        $this->assertSame(1, preg_match('/^FROM (\S+) AS php-target\n(.*?)\n\n/ms', $dockerfile, $target));
+        $this->assertSame('${PHP_IMAGE}', $target[1]);
+        $this->assertStringContainsString('> /out/configure-command', $target[2]);
+        $this->assertStringContainsString('COPY --from=php-target /out/ /target/', $build[1]);
+        $this->assertStringContainsString('cmd="$(cat /target/configure-command)"', $build[1]);
+        $this->assertStringNotContainsString('php -i', $build[1], 'php-build must not read the build platform\'s configure command');
         $this->assertSame(1, preg_match('/^FROM \S+ AS runtime-os\n(.*?)\n\n/ms', $dockerfile, $runtime));
         $this->assertStringContainsString('COPY --from=php-build /out/ /', $runtime[1]);
         $this->assertStringContainsString('libedit2', $runtime[1]);
