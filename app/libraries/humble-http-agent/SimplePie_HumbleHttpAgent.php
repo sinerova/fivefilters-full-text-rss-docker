@@ -1,8 +1,8 @@
 <?php
 /**
- * Humble HTTP Agent extension for SimplePie_File
- * 
- * This class is designed to extend and override SimplePie_File
+ * Humble HTTP Agent extension for \SimplePie\File
+ *
+ * This class is designed to extend and override \SimplePie\File
  * in order to prevent duplicate HTTP requests being sent out.
  * The idea is to initialise an instance of Humble HTTP Agent
  * and attach it, to a static class variable, of this class.
@@ -11,7 +11,7 @@
  * @date 2011-02-28
  */
 
-class SimplePie_HumbleHttpAgent extends SimplePie_File
+class SimplePie_HumbleHttpAgent extends \SimplePie\File
 {
 	protected static $agent;
 	var $url;
@@ -22,7 +22,7 @@ class SimplePie_HumbleHttpAgent extends SimplePie_File
 	var $status_code;
 	var $redirects = 0;
 	var $error;
-	var $method = SIMPLEPIE_FILE_SOURCE_NONE;
+	var $method = \SimplePie\SimplePie::FILE_SOURCE_NONE;
 
 	public static function set_agent(HumbleHttpAgent $agent) {
 		self::$agent = $agent;
@@ -32,8 +32,8 @@ class SimplePie_HumbleHttpAgent extends SimplePie_File
 		if (class_exists('idna_convert'))
 		{
 			$idn = new idna_convert();
-			$parsed = SimplePie_Misc::parse_url($url);
-			$url = SimplePie_Misc::compress_parse_url($parsed['scheme'], $idn->encode($parsed['authority']), $parsed['path'], $parsed['query'], $parsed['fragment']);
+			$parsed = \SimplePie\Misc::parse_url($url);
+			$url = \SimplePie\Misc::compress_parse_url($parsed['scheme'], $idn->encode($parsed['authority']), $parsed['path'], $parsed['query'], $parsed['fragment']);
 		}
 		$this->url = $url;
 		$this->useragent = $useragent;
@@ -43,7 +43,7 @@ class SimplePie_HumbleHttpAgent extends SimplePie_File
 			{
 				$headers = array();
 			}
-			$this->method = SIMPLEPIE_FILE_SOURCE_REMOTE | SIMPLEPIE_FILE_SOURCE_CURL;
+			$this->method = \SimplePie\SimplePie::FILE_SOURCE_REMOTE | \SimplePie\SimplePie::FILE_SOURCE_CURL;
 			$headers2 = array();
 			foreach ($headers as $key => $value) {
 				$headers2[] = "$key: $value";
@@ -60,7 +60,7 @@ class SimplePie_HumbleHttpAgent extends SimplePie_File
 				// The extra lines at the end are there to satisfy SimplePie's HTTP parser.
 				// The class expects a full HTTP message, whereas we're giving it only
 				// headers - the new lines indicate the start of the body.
-				$parser = new SimplePie_HTTP_Parser($response['headers']."\r\n\r\n");
+				$parser = new \SimplePie\HTTP\Parser($response['headers']."\r\n\r\n");
 				if ($parser->parse()) {
 					$this->headers = $parser->headers;
 					//$this->body = $parser->body;

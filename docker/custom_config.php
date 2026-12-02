@@ -527,8 +527,9 @@ $options->max_response_bytes = 10485760;
 $options->http_timeout = 15;
 // Maximum HTTP or HTML meta-refresh redirect hops per URL.
 $options->max_redirects = 5;
-// Maximum concurrent outbound cURL transfers.
-$options->max_parallel_requests = 5;
+// Maximum concurrent outbound cURL transfers (1 to 20). Measured with 25 articles at 200 ms each:
+// 5 took about 1.9 s, 10 about 1.0 s.
+$options->max_parallel_requests = 10;
 // Trust X-Forwarded-Proto, X-Forwarded-Host, and client Host headers only when behind a trusted reverse proxy.
 $options->trust_forwarded_headers = false;
 // Optional canonical public base URL (e.g. 'https://rss.example.com') used when building self links.

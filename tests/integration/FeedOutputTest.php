@@ -661,7 +661,7 @@ PHP);
         $xml = self::render($base . '/untitled-fail-feed.xml');
         $dom = new DOMDocument();
         $this->assertTrue($dom->loadXML($xml), 'untitled + failed extraction must still produce valid XML');
-        $sp = new SimplePie();
+        $sp = new \SimplePie\SimplePie();
         $sp->set_raw_data($xml);
         $sp->enable_cache(false);
         $this->assertTrue($sp->init(), (string)$sp->error());
@@ -739,7 +739,7 @@ PHP);
     public function testEndpointRssIsReadableBySimplePie(): void
     {
         $xml = self::render('http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml');
-        $sp = new SimplePie();
+        $sp = new \SimplePie\SimplePie();
         $sp->set_raw_data($xml);
         $sp->enable_cache(false);
         $this->assertTrue($sp->init(), (string)$sp->error());
