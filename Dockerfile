@@ -45,40 +45,92 @@ RUN apt-get update && \
     cp "$(php -r 'echo ini_get("extension_dir");')/tidy.so" /out/tidy.so
 
 
+# What the base image is on the target platform: its architecture, the configure command it compiled PHP
+# with, and its extension directory. php-build compiles for this. Under emulation, this takes seconds.
+FROM ${PHP_IMAGE} AS php-target
+RUN set -eux; \
+    mkdir /out; \
+    dpkg --print-architecture > /out/arch; \
+    php -i | sed -n 's/^Configure Command => *//p' > /out/configure-command; \
+    php -r 'echo ini_get("extension_dir"), "\n";' > /out/extension-dir; \
+    gcc -dumpfullversion > /out/gcc-version; \
+    printf '%s\n' "$PHP_VERSION" "$PHP_CFLAGS" "$PHP_CPPFLAGS" "$PHP_LDFLAGS" > /out/env
+
+
 # PHP without GNU Readline. The base image links PHP (the CLI and the Apache module) against GNU Readline,
 # which is GPL-3; the PHP License is not compatible with the GPL. Compile PHP again from the base image's
 # own source archive with the base image's own configure command, using libedit (BSD) instead, as Debian's
 # PHP packages do. Only the compiled files are taken from this stage.
-FROM ${PHP_IMAGE} AS php-build
+#
+# Compiled on the build platform, never under emulation, which is more than ten times slower. For another
+# target platform, the stage uses Debian's cross compiler and the target's -dev packages (multiarch), and
+# puts the cross tools in PATH under their usual names (cc, strip, pkg-config, ...). So configure runs as it
+# would on the target: the same command, the same tool names, and no cross-compiling mode. Its test
+# programs run on the target architecture, under emulation as the target-platform stages do, and give the
+# target's answers (configure stops if it cannot run them). The compiler must be the GCC version that the
+# target's base image has.
+FROM --platform=$BUILDPLATFORM ${PHP_IMAGE} AS php-build
+COPY --from=php-target /out/ /target/
 RUN set -eux; \
+    # One image digest for every platform: the build platform's base image has the same PHP and flags.\
+    test "$(cat /target/env)" = "$(printf '%s\n' "$PHP_VERSION" "$PHP_CFLAGS" "$PHP_CPPFLAGS" "$PHP_LDFLAGS")"; \
+    arch="$(cat /target/arch)"; \
+    triplet="$(dpkg-architecture -A "$arch" -q DEB_TARGET_GNU_TYPE)"; \
+    multiarch="$(dpkg-architecture -A "$arch" -q DEB_TARGET_MULTIARCH)"; \
+    pkgs="apache2-dev libargon2-dev libcurl4-openssl-dev libedit-dev libonig-dev libsodium-dev libsqlite3-dev libssl-dev libxml2-dev zlib1g-dev"; \
+    cross=; \
+    if [ "$arch" != "$(dpkg --print-architecture)" ]; then \
+        cross=/usr/local/cross/bin; \
+        dpkg --add-architecture "$arch"; \
+        # Debian names the cross compiler package after the triplet, with "-" for "_" (gcc-x86-64-linux-gnu).\
+        pkgs="gcc-$(printf '%s' "$triplet" | tr _ -) libc6-dev:$arch pkgconf:$arch $(printf "%s:$arch " $pkgs)"; \
+    fi; \
     apt-get update; \
-    apt-get install -y --no-install-recommends apache2-dev libargon2-dev libcurl4-openssl-dev libedit-dev \
-        libonig-dev libsodium-dev libsqlite3-dev libssl-dev libxml2-dev zlib1g-dev; \
+    apt-get install -y --no-install-recommends $pkgs; \
+    if [ -n "$cross" ]; then \
+        mkdir -p "$cross"; \
+        for tool in gcc cpp ar nm ranlib strip objdump objcopy readelf; do \
+            test -x "/usr/bin/$triplet-$tool"; \
+            ln -s "/usr/bin/$triplet-$tool" "$cross/$tool"; \
+        done; \
+        ln -s gcc "$cross/cc"; \
+        # A script, not a link: pkgconf takes the target from the name it is called by.\
+        printf '#!/bin/sh\nexec /usr/bin/%s-pkg-config "$@"\n' "$triplet" > "$cross/pkg-config"; \
+        chmod 0755 "$cross/pkg-config"; \
+        export PATH="$cross:$PATH"; \
+        test "$(cc -dumpmachine)" = "$triplet"; \
+        test "$(pkg-config --variable=libdir libxml-2.0)" = "/usr/lib/$multiarch"; \
+    fi; \
+    test "$(cc -dumpfullversion)" = "$(cat /target/gcc-version)"; \
     # The configure command the base image used, with --with-libedit for --with-readline and this repository\
     # as the build provider. Stop if the base image changes how it builds readline support.\
-    cmd="$(php -i | sed -n 's/^Configure Command => *//p')"; \
+    cmd="$(cat /target/configure-command)"; \
     case "$cmd" in *"'--with-readline'"*) ;; *) echo "The base image no longer passes --with-readline: review this stage." >&2; exit 1 ;; esac; \
     cmd="$(printf '%s' "$cmd" | sed -e "s/'--with-readline'/'--with-libedit'/" \
         -e "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
-    ext_dir="$(php -r 'echo ini_get("extension_dir");')"; \
+    ext_dir="$(cat /target/extension-dir)"; \
     export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"; \
     docker-php-source extract; \
     cd /usr/src/php; \
-    debMultiarch="$(dpkg-architecture --query DEB_BUILD_MULTIARCH)"; \
-    # https://bugs.php.net/bug.php?id=74125 (the base image keeps the link it made for this)\
-    if [ ! -d /usr/include/curl ] && [ ! -e /usr/local/include/curl ]; then ln -sT "/usr/include/$debMultiarch/curl" /usr/local/include/curl; fi; \
+    # https://bugs.php.net/bug.php?id=74125 (the base image keeps the link it made for this, to its own\
+    # architecture's headers: point it at the target's)\
+    if [ ! -d /usr/include/curl ]; then ln -sfnT "/usr/include/$multiarch/curl" /usr/local/include/curl; fi; \
     eval "$cmd"; \
-    make -j "$(nproc)"; \
+    # The same build as "make": the Zend VM and the JIT, the largest files, first, so that the build does not\
+    # wait for them at the end.\
+    make -j "$(nproc)" Zend/zend_execute.lo ext/opcache/jit/zend_jit.lo all; \
     mkdir -p /out/usr/local/bin /out/usr/lib/apache2/modules "/out$ext_dir"; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
     install -m 0644 libs/libphp.so /out/usr/lib/apache2/modules/libphp.so; \
     install -m 0755 modules/opcache.so modules/sodium.so "/out$ext_dir/"; \
     strip --strip-all /out/usr/local/bin/php "/out$ext_dir/opcache.so" "/out$ext_dir/sodium.so"; \
     strip --strip-unneeded /out/usr/lib/apache2/modules/libphp.so; \
-    if ldd /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'libreadline|libhistory'; then \
+    # Direct dependencies; readelf reads any architecture. runtime-os checks the indirect ones with ldd.\
+    if readelf -d /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory)'; then \
         echo "PHP is still linked against GNU Readline" >&2; exit 1; \
     fi; \
-    /out/usr/local/bin/php -n -i | grep -E '^(Readline library|Configure Command) =>'
+    /out/usr/local/bin/php -n -i | grep -E '^(Readline library|Configure Command) =>'; \
+    test "$(/out/usr/local/bin/php -n -r 'echo ini_get("extension_dir");')" = "$ext_dir"
 
 
 # Prepare the Debian + Apache + PHP runtime rootfs and purge the inherited C/C++
