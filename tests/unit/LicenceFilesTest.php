@@ -175,7 +175,7 @@ final class LicenceFilesTest extends TestCase
     }
 
     /**
-     * The base image links PHP against GNU Readline (GPL-3, incompatible with the PHP License). The image
+     * The base image links PHP against GNU Readline (GPL-3; incompatible with the PHP License of PHP up to 8.5). The image
      * compiles PHP again with libedit and must not take the base image's PHP or keep GNU Readline.
      */
     public function testImageCompilesPhpWithLibeditNotGnuReadline(): void

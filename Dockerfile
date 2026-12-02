@@ -1,4 +1,4 @@
-# Full-Text RSS (FiveFilters) - maintained fork on PHP 8.4
+# Full-Text RSS (FiveFilters) - maintained fork on PHP 8.6
 # Application: app/ in this repository (AGPL-3.0, forked from FiveFilters v3.8).
 # Site rules: fivefilters/ftr-site-config (CC0), pinned to the commit below.
 # Update process: see AGENTS.md, "Updating and releasing".
@@ -7,7 +7,7 @@
 # from this repository, so an edit to app/ or docker/ rebuilds only the small layers at the end of the final
 # stage. Add repository files there, and declare each ARG just before the step that uses it.
 
-ARG PHP_IMAGE=php:8.4-apache@sha256:95c1a1dfaaffef4bcfee563838c50620457a3c00196c4bf5ddb66934d707fea2
+ARG PHP_IMAGE=php:8.6-apache@sha256:17e914da4f48db2a395f3a9e69206cd311b2d8dfdebc802477a31a69a246ecff
 ARG ALPINE_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 ARG SITE_CONFIG_REPO=https://github.com/fivefilters/ftr-site-config.git
 ARG SITE_CONFIG_COMMIT=7356cc5e57a3bcb4ed4b8a59833bc9abb22a91cb
@@ -57,10 +57,12 @@ RUN set -eux; \
     printf '%s\n' "$PHP_VERSION" "$PHP_CFLAGS" "$PHP_CPPFLAGS" "$PHP_LDFLAGS" > /out/env
 
 
-# PHP without GNU Readline. The base image links PHP (the CLI and the Apache module) against GNU Readline,
-# which is GPL-3; the PHP License is not compatible with the GPL. Compile PHP again from the base image's
-# own source archive with the base image's own configure command, using libedit (BSD) instead, as Debian's
-# PHP packages do. Only the compiled files are taken from this stage.
+# PHP without GNU Readline, and with mbstring. The base image links PHP (the CLI and the Apache module) against
+# GNU Readline, which is GPL-3. Up to PHP 8.5 that was a licence conflict (the PHP License is not compatible
+# with the GPL); PHP 8.6 is BSD-3-Clause, which is, but the image stays free of GNU Readline. The 8.6 base image
+# also has no mbstring, which the application needs. So compile PHP again from the base image's own source
+# archive with the base image's own configure command, using libedit (BSD) for readline and adding mbstring.
+# Only the compiled files are taken from this stage.
 #
 # Compiled on the build platform, never under emulation, which is more than ten times slower. For another
 # target platform, the stage uses Debian's cross compiler and the target's -dev packages (multiarch), and
@@ -108,6 +110,9 @@ RUN set -eux; \
     case "$cmd" in *"'--with-readline'"*) ;; *) echo "The base image no longer passes --with-readline: review this stage." >&2; exit 1 ;; esac; \
     cmd="$(printf '%s' "$cmd" | sed -e "s/'--with-readline'/'--with-libedit'/" \
         -e "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
+    # The PHP 8.6 base image no longer builds mbstring (it dropped --enable-mbstring), and this application needs it\
+    # (libonig-dev, above, is its only library). Add it where PHP 8.4's configure command had it.\
+    case "$cmd" in *"'--enable-mbstring'"*) ;; *"'--enable-mysqlnd'"*) cmd="$(printf '%s' "$cmd" | sed "s/'--enable-mysqlnd'/'--enable-mbstring' '--enable-mysqlnd'/")" ;; *) echo "No place to add --enable-mbstring: review this stage." >&2; exit 1 ;; esac; \
     ext_dir="$(cat /target/extension-dir)"; \
     export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"; \
     docker-php-source extract; \
@@ -122,14 +127,21 @@ RUN set -eux; \
     mkdir -p /out/usr/local/bin /out/usr/lib/apache2/modules "/out$ext_dir"; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
     install -m 0644 libs/libphp.so /out/usr/lib/apache2/modules/libphp.so; \
-    install -m 0755 modules/opcache.so modules/sodium.so "/out$ext_dir/"; \
-    strip --strip-all /out/usr/local/bin/php "/out$ext_dir/opcache.so" "/out$ext_dir/sodium.so"; \
+    # OPcache is built into PHP since 8.5: sodium is the only shared extension.\
+    install -m 0755 modules/sodium.so "/out$ext_dir/"; \
+    strip --strip-all /out/usr/local/bin/php "/out$ext_dir/sodium.so"; \
     strip --strip-unneeded /out/usr/lib/apache2/modules/libphp.so; \
     # Direct dependencies; readelf reads any architecture. runtime-os checks the indirect ones with ldd.\
     if readelf -d /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory)'; then \
         echo "PHP is still linked against GNU Readline" >&2; exit 1; \
     fi; \
     /out/usr/local/bin/php -n -i | grep -E '^(Readline library|Configure Command) =>'; \
+    # What the application needs from the base image's build, and the base image's thread-safety choice\
+    # (tidy-build compiles tidy.so with the base image's PHP, so the two must match).\
+    for m in mbstring "Zend OPcache" sodium; do \
+        /out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -m | grep -qix "$m" || { echo "The compiled PHP lacks $m" >&2; exit 1; }; \
+    done; \
+    test "$(/out/usr/local/bin/php -n -r 'echo PHP_ZTS;')" = "$(php -r 'echo PHP_ZTS;')"; \
     test "$(/out/usr/local/bin/php -n -r 'echo ini_get("extension_dir");')" = "$ext_dir"
 
 
@@ -144,7 +156,8 @@ COPY --from=tidy-build /out/ /tmp/tidy/
 COPY --from=php-build /out/ /
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends "$(cat /tmp/tidy/runtime-pkg)" libedit2; \
+    # libonig5: mbstring's regex library (the PHP 8.6 base image has no mbstring, so no longer installs it).\
+    apt-get install -y --no-install-recommends "$(cat /tmp/tidy/runtime-pkg)" libedit2 libonig5; \
     # Nothing uses GNU Readline any more. dpkg refuses to remove it if another package depends on it.\
     readline="$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libreadline*' 'readline-common' 2>/dev/null | awk '$1 == "installed" { print $2 }')"; \
     [ -z "$readline" ] || dpkg --purge $readline; \
@@ -161,12 +174,12 @@ RUN set -eux; \
     a2dismod -f autoindex status || true; \
     echo "ServerName localhost" > /etc/apache2/conf-available/servername.conf; \
     a2enconf servername; \
-    # The base image compiles PHP from source. Its licence texts (PHP, Zend Engine, TSRM and the libraries\
+    # The base image compiles PHP from source. Its licence texts (PHP with the Zend Engine, TSRM and the libraries\
     # PHP bundles) exist only in /usr/src/php.tar.xz, which is deleted below. Keep them in /usr/local/share/doc/php.\
     mkdir -p /usr/local/share/doc/php; \
     tar -tJf /usr/src/php.tar.xz | grep -E '/(LICENSE|LICENCE|COPYING)[^/]*$' > /tmp/php-licence-files; \
     tar -xJf /usr/src/php.tar.xz -C /usr/local/share/doc/php --strip-components=1 -T /tmp/php-licence-files; \
-    grep -q 'The PHP License' /usr/local/share/doc/php/LICENSE; \
+    grep -q 'Redistribution and use in source and binary forms' /usr/local/share/doc/php/LICENSE; \
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false $PHPIZE_DEPS $(dpkg-query -W -f='${Package}\n' '*-dev' 'linux-libc-dev' 2>/dev/null || true); \
     docker-php-source delete; \
     rm -rf /tmp/tidy /usr/src/* /usr/include/* /usr/local/include/* /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/*; \
@@ -191,7 +204,7 @@ RUN set -eux; \
     mkdir -p /out; \
     php -r 'echo PHP_VERSION, "\n";' > /out/php-version; \
     { echo "PHP $(php -r 'echo PHP_VERSION;'). \"Build Provider\" says who compiled it: https://github.com/docker-library/php is the"; \
-      echo "php:8.4-apache base image; https://github.com/sinerova/fivefilters-full-text-rss-docker is the php-build stage of"; \
+      echo "php:8.6-apache base image; https://github.com/sinerova/fivefilters-full-text-rss-docker is the php-build stage of"; \
       echo "this image's Dockerfile (included here as Dockerfile), from the same source archive."; \
       echo; php -i | grep -E '^(Build System|Build Provider|Compiler|Configure Command|Readline library) =>'; \
       for v in PHP_CFLAGS PHP_CPPFLAGS PHP_LDFLAGS; do eval "f=\${$v:-}"; [ -z "$f" ] || echo "$v=$f"; done; \
@@ -280,7 +293,7 @@ RUN mkdir -p /var/www/html/cache/rss /var/www/html/cache/rss-with-key /var/www/h
 # Declared after the RUN, which would otherwise rerun when IMAGE_SOURCE changes.
 ARG IMAGE_SOURCE="https://github.com/sinerova/fivefilters-full-text-rss-docker"
 LABEL org.opencontainers.image.title="Full-Text RSS (FiveFilters) - hardened fork" \
-      org.opencontainers.image.description="Maintained PHP 8.4 fork of FiveFilters Full-Text RSS 3.8; bundled components carry their own licences; source code of the binaries: the same tag with -source appended" \
+      org.opencontainers.image.description="Maintained PHP 8.6 fork of FiveFilters Full-Text RSS 3.8; bundled components carry their own licences; source code of the binaries: the same tag with -source appended" \
       org.opencontainers.image.source="${IMAGE_SOURCE}"
 
 STOPSIGNAL SIGWINCH
@@ -290,7 +303,7 @@ EXPOSE 8080
 VOLUME ["/var/www/html/cache"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["php", "-r", "$c=stream_context_create(['http'=>['timeout'=>3,'ignore_errors'=>true]]); $b=@file_get_contents('http://127.0.0.1:8080/robots.txt',false,$c); exit(($b!==false && isset($http_response_header[0]) && strpos($http_response_header[0],' 200 ')!==false)?0:1);"]
+    CMD ["php", "-r", "$c=stream_context_create(['http'=>['timeout'=>3,'ignore_errors'=>true]]); $b=@file_get_contents('http://127.0.0.1:8080/robots.txt',false,$c); exit(($b!==false && ($h=http_get_last_response_headers()) && strpos($h[0],' 200 ')!==false)?0:1);"]
 
 ENTRYPOINT ["docker-php-entrypoint"]
 CMD ["apache2-foreground"]

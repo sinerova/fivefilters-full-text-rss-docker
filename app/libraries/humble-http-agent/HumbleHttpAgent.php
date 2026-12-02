@@ -13,6 +13,9 @@
  * @author Keyvan Minoukadeh
  * @copyright 2011-2016 Keyvan Minoukadeh
  * @license http://www.gnu.org/licenses/agpl-3.0.html AGPL v3
+ *
+ * Changed in this fork (2026-12-02): the file_get_contents() fallback reads the response headers with
+ * http_get_last_response_headers(), because PHP 8.6 deprecates the $http_response_header variable.
  */
 
 require_once dirname(__FILE__).'/../SafeHttpUrl.php';
@@ -794,12 +797,13 @@ class HumbleHttpAgent
 				}
 				if (false !== ($html = @file_get_contents($req_url, false, stream_context_create($httpContext)))) {
 						$this->debug('Received response');
+						$responseHeaders = http_get_last_response_headers() ?? array(); // PHP 8.4+; replaces the $http_response_header variable, deprecated in 8.6
 						// get status code
-						if (!isset($http_response_header[0]) || !preg_match('!^HTTP/\d+\.\d+\s+(\d+)!', trim($http_response_header[0]), $match)) {
+						if (!isset($responseHeaders[0]) || !preg_match('!^HTTP/\d+\.\d+\s+(\d+)!', trim($responseHeaders[0]), $match)) {
 							$this->debug('Error: no status code found');
 							// TODO: handle error - no status code
 						} else {
-							$this->requests[$orig]['headers'] = $this->headersToString($http_response_header, false);
+							$this->requests[$orig]['headers'] = $this->headersToString($responseHeaders, false);
 							// check content type
 							if ($this->headerOnlyType($this->requests[$orig]['headers'])) {
 								$this->requests[$orig]['body'] = '';

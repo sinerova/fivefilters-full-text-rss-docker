@@ -11,6 +11,12 @@ php -S 127.0.0.1:8082 -t fixtures fixtures/router.php &
 vendor/bin/phpunit
 ```
 
+Run it on the PHP version of the image, and with mbstring (PHPUnit and the application need it; the stock `php:8.6-cli` image has none). The built image has it, so run the suite there, from the repository root, after `composer install` (with `--ignore-platform-reqs` if composer runs on another PHP):
+
+```sh
+docker run --rm --user root --entrypoint sh -v "$PWD:/repo" ftr:test -c 'cd /repo/tests && php -S 127.0.0.1:8082 -t fixtures fixtures/router.php >/dev/null 2>&1 & sleep 1; php vendor/bin/phpunit'
+```
+
 - `unit/`: no network. Covers the SSRF guard, the html5 parser, SimplePie `file://` handling and the feed writer (`FeedWriterTest.php`: RSS 2.0 structure, escaping, repeated elements, JSON and `simplejson` shape), and the 3.9 parity code: `HostList`, `Srcset`, `JsonLd`, `HtmlToText`, meta refresh parsing and the shipped fingerprints.
 - `integration/`: runs `makefulltextfeed.php` in a child PHP process against the fixtures. Covers RSS 2.0 and JSON/JSONP output, the XSS default, admin config, fetch limits, and the 3.9 parity features end to end (`content=text`, `images=0`, srcset, JSON-LD, `allowed_hosts`, default parser). Tests that need the fixture server skip if it is not running.
 - **Diagnostics are failures.** The integration harness runs the endpoint with `error_reporting=E_ALL` and fails any test that logs a PHP warning, notice, deprecation or fatal error, and `phpunit.xml.dist` fails on deprecations. The shipped `php.ini` hides deprecations in production, so this is where they show up.

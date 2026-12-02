@@ -4,6 +4,10 @@
 // SPDX-FileCopyrightText: 2008 Steve Minutillo
 // SPDX-License-Identifier: BSD-3-Clause
 
+// Changed in this fork (2026-12-02): scheme_normalization() indexes its table with $this->scheme ?? '',
+// not $this->scheme, which is null for an IRI without a scheme. PHP 8.5 deprecates null as an array offset;
+// PHP turned it into '' before, so the result is the same.
+
 declare(strict_types=1);
 
 namespace SimplePie;
@@ -170,8 +174,8 @@ class IRI
             $return = null;
         }
 
-        if ($return === null && isset($this->normalization[$this->scheme][$name])) {
-            return $this->normalization[$this->scheme][$name];
+        if ($return === null && isset($this->normalization[$this->scheme ?? ''][$name])) {
+            return $this->normalization[$this->scheme ?? ''][$name];
         }
 
         return $return;
@@ -623,22 +627,22 @@ class IRI
      */
     protected function scheme_normalization()
     {
-        if (isset($this->normalization[$this->scheme]['iuserinfo']) && $this->iuserinfo === $this->normalization[$this->scheme]['iuserinfo']) {
+        if (isset($this->normalization[$this->scheme ?? '']['iuserinfo']) && $this->iuserinfo === $this->normalization[$this->scheme ?? '']['iuserinfo']) {
             $this->iuserinfo = null;
         }
-        if (isset($this->normalization[$this->scheme]['ihost']) && $this->ihost === $this->normalization[$this->scheme]['ihost']) {
+        if (isset($this->normalization[$this->scheme ?? '']['ihost']) && $this->ihost === $this->normalization[$this->scheme ?? '']['ihost']) {
             $this->ihost = null;
         }
-        if (isset($this->normalization[$this->scheme]['port']) && $this->port === $this->normalization[$this->scheme]['port']) {
+        if (isset($this->normalization[$this->scheme ?? '']['port']) && $this->port === $this->normalization[$this->scheme ?? '']['port']) {
             $this->port = null;
         }
-        if (isset($this->normalization[$this->scheme]['ipath']) && $this->ipath === $this->normalization[$this->scheme]['ipath']) {
+        if (isset($this->normalization[$this->scheme ?? '']['ipath']) && $this->ipath === $this->normalization[$this->scheme ?? '']['ipath']) {
             $this->ipath = '';
         }
-        if (isset($this->normalization[$this->scheme]['iquery']) && $this->iquery === $this->normalization[$this->scheme]['iquery']) {
+        if (isset($this->normalization[$this->scheme ?? '']['iquery']) && $this->iquery === $this->normalization[$this->scheme ?? '']['iquery']) {
             $this->iquery = null;
         }
-        if (isset($this->normalization[$this->scheme]['ifragment']) && $this->ifragment === $this->normalization[$this->scheme]['ifragment']) {
+        if (isset($this->normalization[$this->scheme ?? '']['ifragment']) && $this->ifragment === $this->normalization[$this->scheme ?? '']['ifragment']) {
             $this->ifragment = null;
         }
     }
@@ -1019,8 +1023,8 @@ class IRI
         }
         if ($this->ipath !== '') {
             $iri .= $this->ipath;
-        } elseif (!empty($this->normalization[$this->scheme]['ipath']) && $iauthority !== null && $iauthority !== '') {
-            $iri .= $this->normalization[$this->scheme]['ipath'];
+        } elseif (!empty($this->normalization[$this->scheme ?? '']['ipath']) && $iauthority !== null && $iauthority !== '') {
+            $iri .= $this->normalization[$this->scheme ?? '']['ipath'];
         }
         if ($this->iquery !== null) {
             $iri .= '?' . $this->iquery;

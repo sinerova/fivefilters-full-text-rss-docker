@@ -14,7 +14,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 
 | Upstream change | Status | Notes and tests |
 | --- | --- | --- |
-| More PHP 8.1 and 8.2 compatibility fixes | **ported**, for 8.4 | Found with a stricter test harness (it now fails on any PHP warning, notice or deprecation, and PHPUnit fails on deprecations): `HTML-ENTITIES` conversion (Readability, JSLikeHTMLElement), three implicit nullable parameters, deprecated SimplePie class setters. All `app/` files lint clean on 8.4. |
+| More PHP 8.1 and 8.2 compatibility fixes | **ported**, for 8.4 and 8.6 | Found with a stricter test harness (it now fails on any PHP warning, notice or deprecation, and PHPUnit fails on deprecations): `HTML-ENTITIES` conversion (Readability, JSLikeHTMLElement), three implicit nullable parameters, deprecated SimplePie class setters. All `app/` files lint clean on 8.6 (`tests/unit/PhpLintTest.php` checks this), after two 8.5 and 8.6 deprecations (null as an array offset in SimplePie's `IRI`, the `$http_response_header` variable) were fixed. |
 | Site config file updates | **N/A** | Rules are pinned at image build time (`SITE_CONFIG_COMMIT` in the `Dockerfile`). Update by rebuilding. |
 
 ## 3.9.12 (2022-12-31)
@@ -26,7 +26,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 | SimplePie 1.7.0 | **exceeded** | 1.9.0 is bundled. |
 | Site config file updates | **N/A** | See 3.9.13. |
 | Fingerprints for Substack on custom domains | **ported** | Matches `<link rel="preconnect" href="https://substackcdn.com"`, which Substack pages carry near the top of the head, and loads `.substack.com.txt`. The marker is this fork's choice (upstream's is not documented). `FingerprintTest`. *Live*: a custom-domain Substack post extracts with author, date and body. |
-| Minimum PHP 7.2 | **N/A** | The image runs PHP 8.4. |
+| Minimum PHP 7.2 | **N/A** | The image runs PHP 8.6. |
 
 ## 3.9.11 (2021-03-06) and 3.9.10 (2021-03-02)
 
@@ -62,7 +62,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 
 | Upstream change | Status | Notes and tests |
 | --- | --- | --- |
-| PHP 7.4 | **N/A** | Superseded by 8.4. |
+| PHP 7.4 | **N/A** | Superseded by 8.6. |
 | Puppet script for Ubuntu 20.04 | **N/A** | The Docker image replaces it. The old `ubuntu-16.04.pp` is no longer in the repository. |
 | HTML5-PHP 2.7, SimplePie 1.5.4 | **exceeded** | |
 | Minimum PHP 5.6 | **N/A** | |
