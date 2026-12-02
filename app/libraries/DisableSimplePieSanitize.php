@@ -1,5 +1,5 @@
 <?php
-class DisableSimplePieSanitize extends SimplePie_Sanitize {
+class DisableSimplePieSanitize extends \SimplePie\Sanitize {
 	function sanitize($data, $type, $base = '') {
 		return $data;
 	}

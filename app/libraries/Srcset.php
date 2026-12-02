@@ -46,7 +46,7 @@ final class Srcset {
 	}
 
 	/**
-	 * Return $srcset with every URL made absolute against $base (a string or SimplePie_IRI).
+	 * Return $srcset with every URL made absolute against $base (a string or \SimplePie\IRI).
 	 * Candidates that are not http(s) after resolution, or whose descriptor is not "<n>w" or "<n>x",
 	 * are dropped. Returns '' if nothing usable is left or the value is oversized.
 	 */
@@ -57,7 +57,7 @@ final class Srcset {
 		foreach (self::parse($srcset) as $candidate) {
 			list($url, $desc) = $candidate;
 			if (!preg_match('!^https?://!i', $url)) {
-				$absolute = SimplePie_IRI::absolutize($base, str_replace(' ', '%20', $url));
+				$absolute = \SimplePie\IRI::absolutize($base, str_replace(' ', '%20', $url));
 				$url = $absolute ? (string)$absolute->get_uri() : '';
 			}
 			if (!preg_match('!^https?://\S+$!i', $url) || substr($url, -1) === ',') continue;

@@ -3,6 +3,10 @@
 // SPDX-FileCopyrightText: 2004-2023 Ryan Parman, Sam Sneddon, Ryan McCue
 // SPDX-License-Identifier: BSD-3-Clause
 
+// Changed in this fork (2026-12-02): removed the loader for the deprecated underscore class names
+// (SimplePie_Item and so on, from library/) and the deprecated SIMPLEPIE_* constants. Use the
+// namespaced classes in src/ (\SimplePie\SimplePie, \SimplePie\IRI, ...) and their class constants.
+
 /**
  * PSR-4 implementation for SimplePie.
  *
@@ -44,43 +48,3 @@ spl_autoload_register(function ($class) {
     }
 });
 
-// autoloader
-spl_autoload_register(array(new SimplePie_Autoloader(), 'autoload'));
-
-if (!class_exists('SimplePie'))
-{
-	exit('Autoloader not registered properly');
-}
-
-/**
- * Autoloader class
- */
-class SimplePie_Autoloader
-{
-	protected $path;
-
-	/**
-	 * Constructor
-	 */
-	public function __construct()
-	{
-		$this->path = dirname(__FILE__) . DIRECTORY_SEPARATOR . 'library';
-	}
-
-	/**
-	 * Autoloader
-	 *
-	 * @param string $class The name of the class to attempt to load.
-	 */
-	public function autoload($class)
-	{
-		// Only load the class if it starts with "SimplePie"
-		if (strpos($class, 'SimplePie') !== 0)
-		{
-			return;
-		}
-
-		$filename = $this->path . DIRECTORY_SEPARATOR . str_replace('_', DIRECTORY_SEPARATOR, $class) . '.php';
-		include $filename;
-	}
-}

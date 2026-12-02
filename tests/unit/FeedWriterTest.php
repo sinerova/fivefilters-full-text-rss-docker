@@ -193,7 +193,7 @@ final class FeedWriterTest extends TestCase
     public function testRssIsReadableBySimplePieLikeFreshRss(): void
     {
         require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
-        $sp = new SimplePie();
+        $sp = new \SimplePie\SimplePie();
         $sp->set_raw_data(self::sample()->rssDocument());
         $sp->enable_cache(false);
         $this->assertTrue($sp->init(), (string)$sp->error());
@@ -249,7 +249,7 @@ final class FeedWriterTest extends TestCase
         $this->assertTrue($dom->loadXML($xml), 'empty channel/item fields must not crash or break XML');
 
         require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
-        $sp = new SimplePie();
+        $sp = new \SimplePie\SimplePie();
         $sp->set_raw_data($xml);
         $sp->enable_cache(false);
         $this->assertTrue($sp->init(), (string)$sp->error());
