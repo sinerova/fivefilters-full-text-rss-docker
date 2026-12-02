@@ -33,9 +33,9 @@ Versions and sources: [LIBRARIES.md](LIBRARIES.md).
 
 ## PHP and Debian packages
 
-The image also contains Debian packages from the `php:8.4-apache` base image, and PHP. PHP is under the PHP License 3.01; the Zend Engine, TSRM and the libraries PHP bundles have their own licences. Their texts are kept in `/usr/local/share/doc/php/` in the image. Each Debian package's licence is in `/usr/share/doc/<package>/copyright`. Their source code is published with the image (see [Source code](#source-code)).
+The image also contains Debian packages from the `php:8.6-apache` base image, and PHP. PHP 8.6 is under the BSD 3-Clause licence (earlier versions used the PHP License 3.01), which covers the Zend Engine too; TSRM and the libraries PHP bundles have their own licences. Their texts are kept in `/usr/local/share/doc/php/` in the image. Each Debian package's licence is in `/usr/share/doc/<package>/copyright`. Their source code is published with the image (see [Source code](#source-code)).
 
-The base image links PHP against GNU Readline, which is GPL-3, and the FSF lists the PHP License as incompatible with the GPL. So the `Dockerfile` compiles PHP again (`php-build` stage) from the base image's PHP source archive, with the base image's configure options except one: `--with-libedit` (BSD) in place of `--with-readline`, as Debian's own PHP packages do. GNU Readline is not installed in the image. Images up to `3.8.3-hardened` contain the base image's PHP, linked against GNU Readline.
+The base image links PHP against GNU Readline, which is GPL-3. For PHP up to 8.5 that was a licence conflict (the FSF lists the PHP License as incompatible with the GPL); PHP 8.6's BSD 3-Clause licence is compatible with it. The image still avoids GNU Readline, and the PHP 8.6 base image has no mbstring, which the application needs. So the `Dockerfile` compiles PHP again (`php-build` stage) from the base image's PHP source archive, with the base image's configure options except two: `--with-libedit` (BSD) in place of `--with-readline`, as Debian's own PHP packages do, and `--enable-mbstring` added. GNU Readline is not installed in the image. Images up to `3.8.3-hardened` contain the base image's PHP, linked against GNU Readline.
 
 ## Source code
 
@@ -49,7 +49,7 @@ Many of the image's Debian packages are under the GPL or LGPL, and so is part of
 Each source image has the same platforms as its image (`linux/amd64` and `linux/arm64`), and each platform's copy matches that platform's image. It contains:
 
 - `debian/`: the Debian source package (the `.dsc` and the files it lists) of every Debian package installed in the image, at the installed version. `PACKAGES.tsv` maps each binary package to its source package.
-- `php/`: the PHP source archive the image's PHP was compiled from (the base image's), its php.net signature, the configure command (`BUILD-INFO.txt`) and the `Dockerfile` that compiled it. The `opcache`, `sodium` and `tidy` extensions are built from the same archive.
+- `php/`: the PHP source archive the image's PHP was compiled from (the base image's), its php.net signature, the configure command (`BUILD-INFO.txt`) and the `Dockerfile` that compiled it. The `sodium` and `tidy` extensions are built from the same archive, and OPcache is part of the PHP binary.
 - `README.txt`, and `SHA256SUMS` for every file.
 
 To copy it out:

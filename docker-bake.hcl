@@ -3,7 +3,7 @@ variable "IMAGE" {
 }
 
 variable "VERSION" {
-	default = "3.8.1-hardened"
+	default = "3.8.5-hardened"
 }
 
 # The image and its source image are built together, from the same stages, so that the source
