@@ -15,12 +15,12 @@ debian/
     (deb.debian.org, or snapshot.debian.org for versions the archive no longer carries).
 
 php/
-    The PHP source archive that the image's PHP was compiled from (the one in the php:8.4-apache
+    The PHP source archive that the image's PHP was compiled from (the one in the php:8.6-apache
     base image, https://github.com/docker-library/php), its signature from php.net, and
     BUILD-INFO.txt with the configure command and who compiled PHP ("Build Provider"). When the
     Dockerfile of https://github.com/sinerova/fivefilters-full-text-rss-docker compiled it (with
     libedit instead of GNU Readline), that Dockerfile is here too: its php-build stage is the
-    build script. The opcache, sodium and tidy extensions were compiled from the same archive.
+    build script. The sodium and tidy extensions were compiled from the same archive; OPcache is part of the PHP binary.
 
 SHA256SUMS
     The SHA-256 checksum of every other file here. Check them with "sha256sum -c SHA256SUMS".

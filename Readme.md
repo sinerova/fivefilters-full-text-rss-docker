@@ -4,12 +4,12 @@
 
 **Turn partial RSS feeds into full-text feeds, and get clean article text from any web page.**
 
-A hardened, self-hosted Docker image of [FiveFilters Full-Text RSS](https://www.fivefilters.org/full-text-rss/), on PHP 8.4.
+A hardened, self-hosted Docker image of [FiveFilters Full-Text RSS](https://www.fivefilters.org/full-text-rss/), on PHP 8.6.
 
 [![Release](https://img.shields.io/github/v/release/sinerova/fivefilters-full-text-rss-docker?label=release)](https://github.com/sinerova/fivefilters-full-text-rss-docker/releases/latest)
 [![Container image](https://img.shields.io/badge/ghcr.io-fivefilters--full--text--rss-2496ED?logo=docker&logoColor=white)](https://github.com/users/sinerova/packages/container/package/fivefilters-full-text-rss)
 ![Platforms: amd64, arm64](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-555)
-![PHP 8.4](https://img.shields.io/badge/PHP-8.4-777BB4?logo=php&logoColor=white)
+![PHP 8.6](https://img.shields.io/badge/PHP-8.6-777BB4?logo=php&logoColor=white)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
 [Quick start](#quick-start) · [Usage](#usage) · [FreshRSS](#use-it-with-freshrss) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/HARDENING.md) · [License](#license)
@@ -29,7 +29,7 @@ Many feeds carry only a headline and a teaser. Full-Text RSS fetches each articl
 - **Site rules** from the community [ftr-site-config](https://github.com/fivefilters/ftr-site-config) project, pinned to a fixed commit, plus your own in `./custom`.
 - **Safe URL fetching**: refuses private and cloud-metadata addresses, pins DNS, re-checks every redirect, and strips scripts from the output.
 - **Locked-down container**: runs as `www-data` on a read-only filesystem with all capabilities dropped, bound to localhost by default.
-- **Up to date**: PHP 8.4 on Debian 13, for `amd64` and `arm64`, with most of upstream 3.9's improvements reimplemented (plain-text output, JSON-LD metadata, host allow lists).
+- **Up to date**: PHP 8.6 on Debian 13, for `amd64` and `arm64`, with most of upstream 3.9's improvements reimplemented (plain-text output, JSON-LD metadata, host allow lists).
 
 > [!WARNING]
 > This service fetches whatever URLs it is given. It refuses private and internal addresses, but it has not been independently audited. Keep it on a private network, or put it behind a reverse proxy with authentication and rate limiting.

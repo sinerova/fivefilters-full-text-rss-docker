@@ -2,7 +2,7 @@
 
 This image is a maintained fork of the discontinued `heussd/fivefilters-full-text-rss-docker` image. The old PHP 5 image is no longer supported and should not be used.
 
-- The old image ran on PHP 5 with `chmod 777` on the cache and rule directories and as root. The new one runs PHP 8.4 with read-only code and a non-writable web root.
+- The old image ran on PHP 5 with `chmod 777` on the cache and rule directories and as root. The new one runs PHP 8.6 with read-only code and a non-writable web root.
 - The `rss-cache` volume is now mounted at `/var/www/html/cache` (it was `/var/www/html/cache/rss`). The app writes to `cache/rss/` under that path, so existing cache data stays in use. The cache is disposable, so you can also delete the volume.
 - The `./custom` bind mount is unchanged.
 - The container now listens on 8080 internally. `compose.yml` publishes it as `127.0.0.1:8080` on the host (previously port 80 on all interfaces). Change the `ports:` entry if you need another binding, and put a reverse proxy with authentication in front of it before exposing it.
