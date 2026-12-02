@@ -2,15 +2,15 @@ Source code for this image
 ==========================
 
 This image contains programs and libraries from Debian packages, and PHP, compiled from the
-php:8.4-apache base image's PHP source archive by this image's Dockerfile (with libedit instead
+php:8.6-apache base image's PHP source archive by this image's Dockerfile (with libedit instead
 of GNU Readline). Many of them are under the GNU GPL or LGPL. Their complete
 corresponding source code is published next to the image, in the same registry repository,
 under the image's tag with "-source" appended:
 
     ghcr.io/sinerova/fivefilters-full-text-rss:<tag>-source
 
-For example, ghcr.io/sinerova/fivefilters-full-text-rss:3.8.4-hardened-source for
-3.8.4-hardened, and latest-source for latest. It is published for the same platforms as the
+For example, ghcr.io/sinerova/fivefilters-full-text-rss:3.8.5-hardened-source for
+3.8.5-hardened, and latest-source for latest. It is published for the same platforms as the
 image (linux/amd64 and linux/arm64), and each platform's copy matches that platform's image.
 It holds:
 
