@@ -6,7 +6,7 @@ use PHPUnit\Framework\TestCase;
  * Every PHP file of the application compiles on the running PHP without a diagnostic. PHP reports some
  * deprecations while compiling (for example the $http_response_header variable, deprecated in 8.6), which
  * only a request that loads the file would show, and which the shipped php.ini hides. Run this suite on the
- * PHP version of the image (see AGENTS.md, "Updating and releasing").
+ * PHP version of the image (see docs/RELEASING.md).
  */
 final class PhpLintTest extends TestCase
 {

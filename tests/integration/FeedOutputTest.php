@@ -736,6 +736,59 @@ PHP);
         $this->assertStringNotContainsString('https://localhost', $xml, 'untrusted X-Forwarded-Proto must not flip scheme to https');
     }
 
+    /** Request parameters that change the output. Add the parameter here when you add one (and to the cache id in makefulltextfeed.php). */
+    public static function outputChangingParameters(): array
+    {
+        return [
+            'content=text' => [['content' => 'text']],
+            'content=text80' => [['content' => 'text80']],
+            'images=0' => [['images' => '0']],
+            'summary=1' => [['summary' => '1']],
+            'xss=0' => [['xss' => '0']],
+            'format=json' => [['format' => 'json']],
+            'format=simplejson' => [['format' => 'simplejson']],
+            'use_extracted_title=1' => [['use_extracted_title' => '1']],
+            'parser=libxml' => [['parser' => 'libxml']],
+            'lang=0' => [['lang' => '0']],
+            'exc=1' => [['exc' => '1']],
+            'max=1' => [['max' => '1']],
+        ];
+    }
+
+    /**
+     * Request parameters that makefulltextfeed.php reads and that the cache test below does not exercise.
+     * A parameter listed in neither place fails testEveryRequestParameterIsClassified: decide whether it
+     * changes the output, and if it does, add it to outputChangingParameters() and to the cache id.
+     */
+    private const OTHER_PARAMETERS = [
+        'url' => 'in the cache id', 'key' => 'valid_key is in the cache id', 'hash' => 'valid_key', 'key_redirect' => 'valid_key',
+        'siteconfig' => 'user_submitted_config is in the cache id', 'accept' => 'in the cache id', 'html' => 'sets accept',
+        'use_effective_url' => 'in the cache id', 'links' => 'in the cache id; no fixture has anchors, so the cache test cannot see it',
+        'l' => 'alias of lang', 'inputhtml' => 'disables the cache', 'debug' => 'debug output',
+        'proxy' => 'changes the fetch route only', 'callback' => 'JSONP wrapper, applied outside the cache',
+    ];
+
+    public function testEveryRequestParameterIsClassified(): void
+    {
+        preg_match_all('~\$_(?:REQUEST|GET|POST)\[\s*[\'"](\w+)[\'"]\s*\]~', (string)file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php'), $m);
+        $exercised = array_map(static fn($k) => explode('=', $k)[0], array_keys(self::outputChangingParameters()));
+        $unclassified = array_diff(array_unique($m[1]), $exercised, array_keys(self::OTHER_PARAMETERS));
+        $this->assertSame([], array_values($unclassified), 'New request parameter: add it to outputChangingParameters() if it changes the output (and to the cache id in makefulltextfeed.php), else to OTHER_PARAMETERS with the reason.');
+    }
+
+    /** A response cached for one set of parameters must never be served for another (stale or wrong output). */
+    #[\PHPUnit\Framework\Attributes\DataProvider('outputChangingParameters')]
+    public function testCachedResponseIsNeverServedForDifferentParameters(array $params): void
+    {
+        self::render(self::featuresUrl());                      // warms the cache with the default variant
+        $afterWarmCache = self::render(self::featuresUrl(), $params);
+        self::clearStagedCache();
+        $fresh = self::render(self::featuresUrl(), $params);
+        // The self and subscribe links echo the request URL, so parameters the config ignores (xss=0 with a fixed xss_filter) differ there only.
+        $withoutSelfLinks = static fn(string $out): string => preg_replace('~<atom:link [^>]*rel="(self|related)"[^>]*></atom:link>\R?~', '', $out);
+        $this->assertSame($withoutSelfLinks($fresh), $withoutSelfLinks($afterWarmCache), 'The cache id in makefulltextfeed.php must include every parameter that changes the output.');
+    }
+
     public function testEndpointRssIsReadableBySimplePie(): void
     {
         $xml = self::render('http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml');
