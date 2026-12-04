@@ -122,7 +122,7 @@ Full list, and every change from upstream: [docs/MIGRATION.md](docs/MIGRATION.md
 docker build -t fulltextrss:local .
 ```
 
-The base image and site rules are pinned in the `Dockerfile` (`PHP_IMAGE`, `SITE_CONFIG_COMMIT`). Tests are in [`tests/README.md`](tests/README.md); the release build and update steps are in [`AGENTS.md`](AGENTS.md). If you publish an image you built, you must publish its source code too: see [Source code](docs/LICENSING.md#source-code).
+The base image and site rules are pinned in the `Dockerfile` (`PHP_IMAGE`, `SITE_CONFIG_COMMIT`). Tests are in [`tests/README.md`](tests/README.md); the release build and update steps are in [`docs/RELEASING.md`](docs/RELEASING.md). If you publish an image you built, you must publish its source code too: see [Source code](docs/LICENSING.md#source-code).
 
 ## License
 
