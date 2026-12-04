@@ -1,7 +1,7 @@
 # Full-Text RSS (FiveFilters) - maintained fork on PHP 8.6
 # Application: app/ in this repository (AGPL-3.0, forked from FiveFilters v3.8).
 # Site rules: fivefilters/ftr-site-config (CC0), pinned to the commit below.
-# Update process: see AGENTS.md, "Updating and releasing".
+# Update process: see docs/RELEASING.md.
 #
 # Layer caching: the slow stages (php-build, tidy-build, runtime-os, sources-fetch's download) use no file
 # from this repository, so an edit to app/ or docker/ rebuilds only the small layers at the end of the final
