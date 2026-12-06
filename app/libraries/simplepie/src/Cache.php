@@ -27,12 +27,9 @@ class Cache
      * {@see register()}
      * @var array<string, class-string<Base>>
      */
-    protected static $handlers = [
-        'mysql'     => Cache\MySQL::class,
-        'memcache'  => Cache\Memcache::class,
-        'memcached' => Cache\Memcached::class,
-        'redis'     => Cache\Redis::class,
-    ];
+    // 2026-12-06: the mysql, memcache, memcached and redis handlers were removed
+    // (see docs/LIBRARIES.md); register() can still add one.
+    protected static $handlers = [];
 
     /**
      * Don't call the constructor. Please.
