@@ -89,10 +89,10 @@ final class HtmlToText {
 				if ($alt !== '') $this->buf .= '['.$alt.']';
 				return;
 			case $tag === 'a':
-				$start = mb_strlen($this->buf, 'UTF-8');
+				$start = strlen($this->buf);
 				$this->walk($n, $depth + 1);
 				$href = trim((string)$n->getAttribute('href'));
-				$text = trim(mb_substr($this->buf, $start, null, 'UTF-8'));
+				$text = trim(substr($this->buf, $start));
 				// Only absolute http(s) targets are worth printing; skip when the text already is the URL.
 				if (preg_match('!^https?://\S+$!i', $href) && $text !== '' && strcasecmp($text, $href) !== 0) {
 					$this->buf .= ' ['.$href.']';
@@ -130,6 +130,7 @@ final class HtmlToText {
 				}
 				$this->walk($n, $depth + 1);
 				$this->flush();
+				$this->marker = null;
 				return;
 			case $tag === 'td' || $tag === 'th':
 				$this->walk($n, $depth + 1);
@@ -149,10 +150,11 @@ final class HtmlToText {
 	private function flush() {
 		$text = $this->buf;
 		$this->buf = '';
+		$text = $this->inPre ? rtrim($text, "\r\n") : trim($text, " \n");
+		// Keep a pending list marker when an empty flush fires before a child block (e.g. <li><p>...</p></li>).
+		if (trim($text) === '') return;
 		$marker = $this->marker;
 		$this->marker = null;
-		$text = $this->inPre ? rtrim($text, "\r\n") : trim($text, " \n");
-		if (trim($text) === '') return;
 
 		$indent = $this->lists ? str_repeat('  ', count($this->lists) - 1) : '';
 		$first = $indent.($marker !== null ? $marker : ($this->lists ? '  ' : ''));

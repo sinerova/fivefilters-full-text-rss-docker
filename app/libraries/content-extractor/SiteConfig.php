@@ -127,7 +127,7 @@ class SiteConfig
 			echo '* ',$msg;
 			//echo ' - mem used: ',$mem," (peak: $memPeak)\n";
 			echo "\n";
-			ob_flush();
+			if (ob_get_level() > 0) ob_flush();
 			flush();
 		}
 	}
@@ -348,7 +348,7 @@ class SiteConfig
 			} elseif (file_exists(self::$config_path_custom."/$h.txt")) {
 				self::debug("... found site config ($h.txt)");
 				$file_custom = self::$config_path_custom."/$h.txt";
-				$config = self::build_from_file($file_custom);
+				$config = self::build_from_file($file_custom, true, $h_key);
 				//$matched_name = $h;
 				break;
 			}
@@ -372,7 +372,7 @@ class SiteConfig
 				} elseif (file_exists(self::$config_path_fallback."/$h.txt")) {
 					self::debug("... found site config in standard folder ($h.txt)");
 					$file_secondary = self::$config_path_fallback."/$h.txt";
-					$config_std = self::build_from_file($file_secondary);
+					$config_std = self::build_from_file($file_secondary, true, $h);
 					break;
 				}
 			}
@@ -405,8 +405,8 @@ class SiteConfig
 		return $config_final;
 	}
 	
-	public static function build_from_file($path, $cache=true) {
-		$key = basename($path, '.txt');
+	public static function build_from_file($path, $cache=true, $cache_key=null) {
+		$key = ($cache_key !== null) ? $cache_key : basename($path, '.txt');
 		$config_lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
 		if (!$config_lines || !is_array($config_lines)) return false;
 		$config = self::build_from_array($config_lines);

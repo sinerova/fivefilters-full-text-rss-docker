@@ -60,13 +60,13 @@ function is_valid_hostname($host) {
 if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 	ftr_require_csrf();
 	// DELETE
-	if (@$_POST['delete'] != '' && @$_POST['delete_dir'] != '') {
-		if (is_valid_hostname($_POST['delete'])) {
-			$delete = basename($_POST['delete']);
+	if (isset($_POST['delete']) && is_string($_POST['delete']) && $_POST['delete'] !== '' && isset($_POST['delete_dir']) && is_string($_POST['delete_dir']) && $_POST['delete_dir'] !== '') {
+		$delete_name = basename($_POST['delete']);
+		if (is_valid_hostname($delete_name) && strtolower(substr($delete_name, -4)) === '.txt' && strtolower($delete_name) !== 'version.txt') {
 			if ($_POST['delete_dir'] == 'standard') {
-				$delete = '../site_config/standard/'.$delete;
+				$delete = '../site_config/standard/'.$delete_name;
 			} else {
-				$delete = '../site_config/custom/'.$delete;
+				$delete = '../site_config/custom/'.$delete_name;
 			}
 			if (@unlink($delete)) {
 				echo 'Deleted <strong>'.htmlspecialchars($delete, ENT_QUOTES, 'UTF-8').'</strong>';
@@ -78,7 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 	}
 	
 	// SAVE
-	if (@$_POST['save'] != '' && isset($_POST['contents'])) {
+	if (isset($_POST['save']) && is_string($_POST['save']) && $_POST['save'] !== '' && isset($_POST['contents']) && is_string($_POST['contents'])) {
 		if (is_valid_hostname(trim($_POST['save']))) {
 			$save = strtolower(trim($_POST['save']));
 			if (@$_POST['save_dir'] == 'standard') {
@@ -143,8 +143,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 /////////////////////////////////
 // Show list of site config files
 /////////////////////////////////
-if (!isset($_REQUEST['url']) || trim($_REQUEST['url']) == '') {
-	$sc_files = array_merge(scandir('../site_config/standard/'), scandir('../site_config/custom/'));
+if (!isset($_REQUEST['url']) || !is_string($_REQUEST['url']) || trim($_REQUEST['url']) == '') {
+	$std_files = @scandir('../site_config/standard/');
+	$cust_files = @scandir('../site_config/custom/');
+	$sc_files = array_merge(is_array($std_files) ? $std_files : array(), is_array($cust_files) ? $cust_files : array());
 	$sc_files = array_unique(array_filter($sc_files, 'filter_only_text'));
 	?>
 	<p><strong>Note:</strong> This feature is for advanced users familiar with XPath. It allows you to override automatic article extraction and specify what Full-Text RSS should extract from specific domains. If you're uncomfortable writing your own, you can <a href="http://fivefilters.org/content-only/custom_site_patterns.php">request one</a> from us.</p>
@@ -216,9 +218,10 @@ $matched = array();
 $exact_match = false;
 foreach ($check as $filename) {
 	if (file_exists($filename)) {
-		$related[$filename] = file_get_contents($filename);
+		$file_data = file_get_contents($filename);
+		$related[$filename] = $file_data;
 		if ($lookin === null || strpos($filename, "/$lookin/") !== false) {
-			$matched[$filename] = file_get_contents($filename);
+			$matched[$filename] = $file_data;
 			if (strpos($filename, "/$hostname") !== false) $exact_match = $filename;
 		}
 	}

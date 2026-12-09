@@ -60,12 +60,15 @@ class SimplePie_HumbleHttpAgent extends \SimplePie\File
 				// The extra lines at the end are there to satisfy SimplePie's HTTP parser.
 				// The class expects a full HTTP message, whereas we're giving it only
 				// headers - the new lines indicate the start of the body.
-				$parser = new \SimplePie\HTTP\Parser($response['headers']."\r\n\r\n");
+				$parser = new \SimplePie\HTTP\Parser(\SimplePie\HTTP\Parser::prepareHeaders($response['headers'])."\r\n\r\n");
 				if ($parser->parse()) {
 					$this->headers = $parser->headers;
 					//$this->body = $parser->body;
 					$this->body = $response['body'];
 					$this->status_code = $parser->status_code;
+				} else {
+					$this->error = 'failed to parse HTTP response headers';
+					$this->success = false;
 				}
 			}
 		}

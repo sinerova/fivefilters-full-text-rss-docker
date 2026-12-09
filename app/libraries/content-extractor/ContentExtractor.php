@@ -64,7 +64,7 @@ class ContentExtractor
 			echo '* ',$msg;
 			if ($this->debugVerbose) echo ' - mem used: ',$mem," (peak: $memPeak)";
 			echo "\n";
-			ob_flush();
+			if (ob_get_level() > 0) ob_flush();
 			flush();
 		}
 	}
@@ -145,7 +145,7 @@ class ContentExtractor
 		// use user submitted config and merge it with regular one
 		if (isset($this->userSubmittedConfig)) {
 			$this->debug('Using user-submitted site config');
-			$this->config = $this->userSubmittedConfig;
+			$this->config = clone $this->userSubmittedConfig;
 			if ($this->config->autodetect_on_failure()) {
 				$this->debug('Merging user-submitted site config with site config files associated with this URL and/or content');
 				$this->config->append($this->buildSiteConfig($url, $html));
@@ -818,10 +818,11 @@ class ContentExtractor
 			// and which match our title
 			if (isset($this->title) && ($this->title != '')) {
 				$firstChild = $this->body->firstChild;
-				while ($firstChild->nodeType && ($firstChild->nodeType !== XML_ELEMENT_NODE)) {
+				while ($firstChild !== null && ($firstChild->nodeType !== XML_ELEMENT_NODE)) {
 					$firstChild = $firstChild->nextSibling;
 				}
-				if (($firstChild->nodeType === XML_ELEMENT_NODE)
+				if ($firstChild !== null
+					&& ($firstChild->nodeType === XML_ELEMENT_NODE)
 					&& in_array(strtolower($firstChild->tagName), array('h1', 'h2', 'h3', 'h4', 'h5', 'h6'))
 					&& (strtolower(trim($firstChild->textContent)) == strtolower(trim($this->title)))) {
 						$this->body->removeChild($firstChild);
@@ -862,12 +863,16 @@ class ContentExtractor
 			for ($i = $elems->length-1; $i >= 0; $i--) {
 				$e = $elems->item($i);
 				// let's see if we can grab image from noscript
+				$replacedFromNoscript = false;
 				if ($e->nextSibling !== null && $e->nextSibling->nodeName === 'noscript') {
 					$_new_elem = $e->ownerDocument->createDocumentFragment();
-					@$_new_elem->appendXML($e->nextSibling->innerHTML);
-					$e->nextSibling->parentNode->replaceChild($_new_elem, $e->nextSibling);
-					$e->parentNode->removeChild($e);
-				} else {
+					if (@$_new_elem->appendXML($e->nextSibling->innerHTML) && $_new_elem->hasChildNodes()) {
+						$e->nextSibling->parentNode->replaceChild($_new_elem, $e->nextSibling);
+						$e->parentNode->removeChild($e);
+						$replacedFromNoscript = true;
+					}
+				}
+				if (!$replacedFromNoscript) {
 					// Use data-lazy-src as src value
 					$e->setAttribute('src', $e->getAttribute('data-lazy-src'));
 					$e->removeAttribute('data-lazy-src');
@@ -883,17 +888,21 @@ class ContentExtractor
 				$e->removeAttribute('data-src');
 			}
 			// Strip images?
-			if ($this->stripImages && $this->body->hasChildNodes()) {
-				// Paths are relative to the body: it is usually detached from the document (Readability builds it),
-				// so absolute paths such as //img never matched and &images=0 silently did nothing (fixed in upstream 3.9.7).
-				$elems = @$xpath->query(".//figure | .//picture | .//img | .//figcaption", $this->body);
-				// check for matches
-				if ($elems && $elems->length > 0) {
-					$this->debug('Stripping images: '.$elems->length.' img/picture/figure/figcaption elements');
-					for ($i=$elems->length-1; $i >= 0; $i--) {
-						$_elem = $elems->item($i);
-						// a nested match may already have gone with its ancestor
-						if ($_elem->parentNode !== null) $_elem->parentNode->removeChild($_elem);
+			if ($this->stripImages) {
+				if (in_array(strtolower($this->body->tagName), array('img', 'picture', 'figure', 'figcaption'), true)) {
+					$this->body = $this->body->ownerDocument->createElement('div');
+				} elseif ($this->body->hasChildNodes()) {
+					// Paths are relative to the body: it is usually detached from the document (Readability builds it),
+					// so absolute paths such as //img never matched and &images=0 silently did nothing (fixed in upstream 3.9.7).
+					$elems = @$xpath->query(".//figure | .//picture | .//img | .//figcaption", $this->body);
+					// check for matches
+					if ($elems && $elems->length > 0) {
+						$this->debug('Stripping images: '.$elems->length.' img/picture/figure/figcaption elements');
+						for ($i=$elems->length-1; $i >= 0; $i--) {
+							$_elem = $elems->item($i);
+							// a nested match may already have gone with its ancestor
+							if ($_elem->parentNode !== null) $_elem->parentNode->removeChild($_elem);
+						}
 					}
 				}
 			} else {

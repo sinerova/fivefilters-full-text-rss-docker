@@ -28,7 +28,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // Request this file passing it a web page or feed URL in the querystring: makefulltextfeed.php?url=example.org/article
 // For more request parameters, see http://help.fivefilters.org/customer/portal/articles/226660-usage
 
-error_reporting(E_ALL & ~E_NOTICE);
 libxml_use_internal_errors(true);
 // External entity loading is disabled by default since PHP 8.0 (function deprecated).
 if (PHP_VERSION_ID < 80000) libxml_disable_entity_loader(true);
@@ -180,6 +179,10 @@ $options->smart_cache = $options->smart_cache && function_exists('apc_inc');
 if (!isset($_REQUEST['url'])) { 
 	die('No URL supplied'); 
 }
+if (!is_string($_REQUEST['url'])) {
+	http_response_code(400);
+	die('Invalid URL supplied');
+}
 $url = trim($_REQUEST['url']);
 if (strtolower(substr($url, 0, 6)) == 'sec://') {
 	$url = 'https://'.substr($url, 6);
@@ -202,7 +205,7 @@ debug("Supplied URL: $url");
 // Redirect to hide API key
 // (if in 'full' mode)
 /////////////////////////////////
-if ((_FF_FTR_MODE == 'full') && isset($_REQUEST['key']) && ($key_index = array_search($_REQUEST['key'], $options->api_keys)) !== false) {
+if ((_FF_FTR_MODE == 'full') && isset($_REQUEST['key']) && is_string($_REQUEST['key']) && ($key_index = ftr_find_api_key($_REQUEST['key'], $options->api_keys)) !== false) {
 	if (isset($_REQUEST['key_redirect']) && $_REQUEST['key_redirect'] === '0') {
 		$_REQUEST['hash'] = sha1($_REQUEST['key'].$url);
 		$_REQUEST['key'] = $key_index;
@@ -232,9 +235,9 @@ if (!ini_get('date.timezone') || !@date_default_timezone_set(ini_get('date.timez
 // Should we treat input URL as feed or HTML? 
 ///////////////////////////////////////////////
 $accept = 'auto';
-if (isset($_REQUEST['accept']) && in_array(strtolower($_REQUEST['accept']), array('html', 'feed', 'auto'))) {
+if (isset($_REQUEST['accept']) && is_string($_REQUEST['accept']) && in_array(strtolower($_REQUEST['accept']), array('html', 'feed', 'auto'), true)) {
 	$accept = strtolower($_REQUEST['accept']);
-} elseif (isset($_REQUEST['html']) && ($_REQUEST['html'] == '1' || $_REQUEST['html'] == 'true')) {
+} elseif (isset($_REQUEST['html']) && is_string($_REQUEST['html']) && ($_REQUEST['html'] === '1' || $_REQUEST['html'] === 'true')) {
 	$accept = 'html';
 }
 
@@ -243,7 +246,7 @@ if (isset($_REQUEST['accept']) && in_array(strtolower($_REQUEST['accept']), arra
 ///////////////////////////////////////////////
 $user_submitted_config = null;
 if (isset($_REQUEST['siteconfig'])) {
-	$user_submitted_config = $_REQUEST['siteconfig'];
+	$user_submitted_config = is_string($_REQUEST['siteconfig']) ? $_REQUEST['siteconfig'] : '';
 	if (!$options->user_submitted_config && $user_submitted_config) {
 		die('User-submitted site configs are currently disabled. Please remove the siteconfig parameter.');
 	}
@@ -255,19 +258,19 @@ if (isset($_REQUEST['siteconfig'])) {
 $valid_key = false;
 $key_index = false;
 // first check for hidden key using hash (key (int) + hash parameters) (can appear in both simple and full modes)
-if (isset($_REQUEST['key']) && isset($_REQUEST['hash']) && isset($options->api_keys[(int)$_REQUEST['key']])) {
-	$valid_key = ($_REQUEST['hash'] == sha1($options->api_keys[(int)$_REQUEST['key']].$url));
+if (isset($_REQUEST['key']) && is_string($_REQUEST['key']) && isset($_REQUEST['hash']) && is_string($_REQUEST['hash']) && isset($options->api_keys[(int)$_REQUEST['key']])) {
+	$valid_key = hash_equals(sha1($options->api_keys[(int)$_REQUEST['key']].$url), $_REQUEST['hash']);
 	if ($valid_key) $key_index = (int)$_REQUEST['key'];
 }
 // next check for full key (string) passed in request (only simple mode)
-if (!$valid_key && _FF_FTR_MODE === 'simple' && isset($_REQUEST['key'])) {
-	$key_index = array_search($_REQUEST['key'], $options->api_keys);
+if (!$valid_key && _FF_FTR_MODE === 'simple' && isset($_REQUEST['key']) && is_string($_REQUEST['key'])) {
+	$key_index = ftr_find_api_key($_REQUEST['key'], $options->api_keys);
 	if ($key_index !== false) $valid_key = true;
 }
 if (!$valid_key && $options->key_required) {
 	die('A valid key must be supplied'); 
 }
-if (!$valid_key && isset($_REQUEST['key']) && $_REQUEST['key'] != '') {
+if (!$valid_key && isset($_REQUEST['key']) && $_REQUEST['key'] !== '') {
 	die('The entered key is invalid');
 }
 
@@ -290,7 +293,7 @@ if (!isset($_REQUEST['inputhtml']) && SafeHttpUrl::resolve($url) === false) {
 // Max entries
 // see config.php to find these values
 ///////////////////////////////////////////////
-if (isset($_REQUEST['max'])) {
+if (isset($_REQUEST['max']) && is_scalar($_REQUEST['max'])) {
 	$max = (int)$_REQUEST['max'];
 	if ($valid_key) {
 		$max = min($max, (int)$options->max_entries_with_key);
@@ -310,7 +313,7 @@ $max = max(1, $max);
 ///////////////////////////////////////////////
 // Link handling
 ///////////////////////////////////////////////
-if (isset($_REQUEST['links']) && in_array($_REQUEST['links'], array('preserve', 'footnotes', 'remove'))) {
+if (isset($_REQUEST['links']) && is_string($_REQUEST['links']) && in_array($_REQUEST['links'], array('preserve', 'footnotes', 'remove'), true)) {
 	$links = $_REQUEST['links'];
 } else {
 	$links = 'preserve';
@@ -320,7 +323,7 @@ if (isset($_REQUEST['links']) && in_array($_REQUEST['links'], array('preserve', 
 // Image handling
 ///////////////////////////////////////////////
 $images = true;
-if (isset($_REQUEST['images']) && in_array($_REQUEST['images'], array('0', 'remove'))) {
+if (isset($_REQUEST['images']) && is_string($_REQUEST['images']) && in_array($_REQUEST['images'], array('0', 'remove'), true)) {
 	$images = false;
 }
 
@@ -389,8 +392,8 @@ if ($options->exclude_items_on_fail === 'user') {
 // Detect language
 ///////////////////////////////////////////////
 if ($options->detect_language === 'user') {
-	if (isset($_REQUEST['lang'])) $_REQUEST['l'] = $_REQUEST['lang'];
-	if (isset($_REQUEST['l'])) {
+	if (isset($_REQUEST['lang']) && is_scalar($_REQUEST['lang'])) $_REQUEST['l'] = $_REQUEST['lang'];
+	if (isset($_REQUEST['l']) && is_scalar($_REQUEST['l'])) {
 		$detect_language = (int)$_REQUEST['l'];
 	} else {
 		$detect_language = 1;
@@ -405,7 +408,7 @@ $use_cld = extension_loaded('cld');
 // Check for valid format
 // (stick to RSS (or RSS as JSON) for the time being)
 /////////////////////////////////////
-if (isset($_REQUEST['format']) && $_REQUEST['format'] == 'json') {
+if (isset($_REQUEST['format']) && $_REQUEST['format'] === 'json') {
 	$format = 'json';
 } else {
 	$format = 'rss';
@@ -432,7 +435,11 @@ if ($format == 'json' && isset($_REQUEST['callback']) && $_REQUEST['callback'] !
 		http_response_code(400);
 		die('JSONP is disabled');
 	}
-	$callback = trim((string)$_REQUEST['callback']);
+	if (!is_string($_REQUEST['callback'])) {
+		http_response_code(400);
+		die('Invalid JSONP callback');
+	}
+	$callback = trim($_REQUEST['callback']);
 	if (strlen($callback) > 128 || !preg_match('/^[a-zA-Z_$][0-9a-zA-Z_$]*(?:\.[a-zA-Z_$][0-9a-zA-Z_$]*)*$/', $callback)) {
 		http_response_code(400);
 		die('Invalid JSONP callback');
@@ -458,7 +465,7 @@ if ($format == 'json' && isset($_REQUEST['callback']) && $_REQUEST['callback'] !
 // Override default HTML parser?
 ///////////////////////////////////////////////
 $parser = null;
-if ($options->allow_parser_override && isset($_REQUEST['parser']) && in_array($_REQUEST['parser'], $options->allowed_parsers)) {
+if ($options->allow_parser_override && isset($_REQUEST['parser']) && is_string($_REQUEST['parser']) && in_array($_REQUEST['parser'], $options->allowed_parsers, true)) {
 	$parser = $_REQUEST['parser'];
 }
 
@@ -470,6 +477,7 @@ if (!empty($options->proxy_servers)) {
 	if (isset($_REQUEST['proxy'])) {
 		// We're choosing proxy based on &proxy value (unless it's not allowed...)
 		if (!$options->allow_proxy_override) die('Proxy overriding is disabled.');
+		if (!is_string($_REQUEST['proxy'])) die('Proxy not recognised.');
 		$proxy = $_REQUEST['proxy'];
 		if ($proxy === '0') {
 			$proxy = false;
@@ -503,7 +511,7 @@ if (!empty($options->proxy_servers)) {
 //////////////////////////////////
 // Has the HTML been given in the request?
 //////////////////////////////////
-if (isset($_REQUEST['inputhtml']) && _FF_FTR_MODE == 'simple') {
+if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FTR_MODE == 'simple') {
 	// disable multi-page processing (what we have is what we have)
 	$options->singlepage = false;
 	$options->multipage = false;
@@ -562,6 +570,7 @@ if ($options->caching) {
 				debug('Loaded cached copy');
 				exit;
 			}
+			ftr_send_cache_headers();
 			if ($format == 'json') {
 				if ($callback === null) {
 					header('Content-type: application/json; charset=UTF-8');
@@ -588,16 +597,13 @@ if ($options->caching) {
 // Set cache header
 //////////////////////////////////
 if (!$debug_mode) {
-	if ($options->cache_time) {
-		header('Cache-Control: public, max-age='.($options->cache_time*60));
-		header('Expires: '.gmdate('D, d M Y H:i:s', time()+($options->cache_time*60)).' GMT');
-	}
+	ftr_send_cache_headers();
 }
 
 //////////////////////////////////
 // Set up HTTP agent
 //////////////////////////////////
-if (isset($_REQUEST['inputhtml']) && _FF_FTR_MODE == 'simple') {
+if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FTR_MODE == 'simple') {
 	// the user has supplied the HTML, so we use the Dummy agent with
 	// the given HTML (it will always return this HTML)
 	$http = new HumbleHttpAgentDummy($_REQUEST['inputhtml']);
@@ -740,9 +746,11 @@ if ($ttl !== null) {
 	$ttl = (int)$ttl[0]['data'];
 	$output->setTtl($ttl);
 }
-$output->setSelf(get_self_url());
+$_self_url = get_self_url();
+$output->setSelf($_self_url);
 $output->setAlternate($url, 'Source URL');
-$output->setRelated('http://www.subtome.com/#/subscribe?feeds='.urlencode(get_self_url()).'&back='.urlencode(get_self_url()), 'Subscribe to feed');
+$output->setRelated('http://www.subtome.com/#/subscribe?feeds='.urlencode($_self_url).'&back='.urlencode($_self_url), 'Subscribe to feed');
+unset($_self_url);
 $output->setLink(FeedWriter::sanitizeHttpUrl($feed->get_link())); // Google Reader uses this for pulling in favicons
 if (($img_url = FeedWriter::sanitizeHttpUrl($feed->get_image_url())) !== '') {
 	$output->setImage(sanitize_plain_title($feed->get_title()), FeedWriter::sanitizeHttpUrl($feed->get_link()), $img_url);
@@ -782,6 +790,15 @@ $item_count = 0;
 
 foreach ($items as $key => $item) {
 	libxml_clear_errors();
+	// Reset extractor and per-item response metadata so failed fetches or non-HTML items never inherit the previous item's state.
+	$extractor->reset();
+	$mime_info = array();
+	$item_date = null;
+	$item_authors = array();
+	$item_opengraph = array();
+	$item_twitter_card = array();
+	$item_language = null;
+	$item_native_ad = false;
 	debug('--------');
 	debug('Processing feed item '.($item_count+1));
 	$do_content_extraction = true;
@@ -905,6 +922,13 @@ foreach ($items as $key => $item) {
 			if (!$base_url) $base_url = $effective_url;
 			$content_block = ($extract_result) ? $extractor->getContent() : null;			
 			$extracted_title = ($extract_result) ? sanitize_plain_title($extractor->getTitle()) : '';
+			// Snapshot page 1 metadata before multipage processing can call $extractor->process() on page 2+.
+			$item_date = $extractor->getDate();
+			$item_authors = $extractor->getAuthors();
+			$item_opengraph = $extractor->getOpenGraph();
+			$item_twitter_card = $extractor->getTwitterCard();
+			$item_language = $extractor->getLanguage();
+			$item_native_ad = $extractor->isNativeAd();
 			// Deal with multi-page articles
 			//die('Next: '.$extractor->getNextPageUrl());
 			$max_multipage = isset($options->max_multipage) ? max(0, (int)$options->max_multipage) : 10;
@@ -934,6 +958,12 @@ foreach ($items as $key => $item) {
 							$http->referer = $_prev_ref;
 							if ($response_next && $response_next['status_code'] < 300) {
 								$_next_eff_url = !empty($response_next['effective_url']) ? $response_next['effective_url'] : $next_page_url;
+								if (!url_allowed($_next_eff_url)) {
+									unset($response_next);
+									debug('Redirected next-page URL blocked by policy');
+									$multi_page_content = array();
+									break;
+								}
 								if ($_next_eff_url !== $next_page_url) {
 									if (in_array($_next_eff_url, $seen_page_urls, true)) {
 										unset($response_next);
@@ -1032,8 +1062,9 @@ foreach ($items as $key => $item) {
 			}
 			// normalise
 			$content_block->normalize();
-			// remove empty text nodes
-			foreach ($content_block->childNodes as $_n) {
+			// remove empty text nodes (iterate backwards so live DOMNodeList mutation does not skip siblings)
+			for ($_i = $content_block->childNodes->length - 1; $_i >= 0; $_i--) {
+				$_n = $content_block->childNodes->item($_i);
 				if ($_n->nodeType === XML_TEXT_NODE && trim($_n->textContent) == '') {
 					$content_block->removeChild($_n);
 				}
@@ -1065,7 +1096,7 @@ foreach ($items as $key => $item) {
 				$html = preg_replace('!</a>!', '', $html);
 			}
 			// get text sample for language detection
-			$_og = $extractor->getOpenGraph();
+			$_og = $item_opengraph;
 			$text_sample = '';
 			if (isset($_og['og:title'])) {
 				$text_sample .= $_og['og:title'];
@@ -1149,8 +1180,8 @@ foreach ($items as $key => $item) {
 	// set date
 	if ((int)$item->get_date('U') > 0) {
 		$newitem->setDate((int)$item->get_date('U'));
-	} elseif ($extractor->getDate()) {
-		$newitem->setDate($extractor->getDate());
+	} elseif ($item_date) {
+		$newitem->setDate($item_date);
 	}
 	
 	// add authors
@@ -1163,7 +1194,7 @@ foreach ($items as $key => $item) {
 				$newitem->addElement('dc:creator', $author->get_email());
 			}
 		}
-	} elseif ($authors = $extractor->getAuthors()) {
+	} elseif ($authors = $item_authors) {
 		//TODO: make sure the list size is reasonable
 		foreach ($authors as $author) {
 			// TODO: xpath often selects authors from other articles linked from the page.
@@ -1174,13 +1205,13 @@ foreach ($items as $key => $item) {
 	}
 
 	// add open graph
-	if ($opengraph = $extractor->getOpenGraph()) {
+	if ($opengraph = $item_opengraph) {
 		foreach ($opengraph as $_prop => $_val) {
 			$newitem->addElement($_prop, $_val);
 		}
 	}
 	// add Twitter Card
-	if ($twitterCard = $extractor->getTwitterCard()) {
+	if ($twitterCard = $item_twitter_card) {
 		foreach ($twitterCard as $_prop => $_val) {
 			$newitem->addElement($_prop, $_val);
 		}
@@ -1189,7 +1220,7 @@ foreach ($items as $key => $item) {
 	
 	// add language
 	if ($detect_language) {
-		$language = $extractor->getLanguage();
+		$language = $item_language;
 		if (!$language) $language = $feed->get_language();
 		if (($detect_language == 3 || (!$language && $detect_language == 2)) && $text_sample) {
 			try {
@@ -1238,7 +1269,7 @@ foreach ($items as $key => $item) {
 		$newitem->addElement('dc:identifier', remove_url_cruft($safe_item_link));
 	}
 	// is this a native ad?
-	if ($extractor->isNativeAd()) {
+	if ($item_native_ad) {
 		$newitem->addElement('dc:type', 'Native Ad');
 	}
 	
@@ -1349,6 +1380,25 @@ if (!$debug_mode) {
 // HELPER FUNCTIONS
 ///////////////////////////////
 
+function ftr_find_api_key($candidate, array $api_keys) {
+	if (!is_string($candidate) || $candidate === '') return false;
+	$matched = false;
+	foreach ($api_keys as $idx => $secret) {
+		if (is_string($secret) && $secret !== '' && hash_equals($secret, $candidate)) {
+			if ($matched === false) $matched = $idx;
+		}
+	}
+	return $matched;
+}
+
+function ftr_send_cache_headers() {
+	global $options;
+	if ($options->cache_time) {
+		header('Cache-Control: public, max-age='.($options->cache_time*60));
+		header('Expires: '.gmdate('D, d M Y H:i:s', time()+($options->cache_time*60)).' GMT');
+	}
+}
+
 function sanitize_plain_title($text) {
 	if ($text === null) return '';
 	$decoded = htmlspecialchars_decode((string)$text, ENT_QUOTES);
@@ -1407,34 +1457,34 @@ function get_self_url() {
 	$self = $base.$path.'/makefulltextfeed.php?url='.urlencode($_qs_url);
 
 	// hide API key if we can
-	if (isset($_GET['key']) && ($key_index = array_search($_GET['key'], $options->api_keys)) !== false) {
+	if (isset($_GET['key']) && is_string($_GET['key']) && ($key_index = ftr_find_api_key($_GET['key'], $options->api_keys)) !== false) {
 		$_hash = sha1($_GET['key'].$url);
 		$self .= '&key='.$key_index;
 		$self .= '&hash='.urlencode($_hash);
-	} elseif(isset($_GET['key']) && isset($_GET['hash'])) {
+	} elseif (isset($_GET['key']) && is_string($_GET['key']) && isset($_GET['hash']) && is_string($_GET['hash'])) {
 		$self .= '&key='.urlencode($_GET['key']);
 		$self .= '&hash='.urlencode($_GET['hash']);
 	}
 	
-	if (isset($_GET['html'])) $self .= '&html='.urlencode($_GET['html']);
-	if (isset($_GET['accept'])) $self .= '&accept='.urlencode($_GET['accept']);		
-	if (isset($_GET['max'])) $self .= '&max='.(int)$_GET['max'];
-	if (isset($_GET['links'])) $self .= '&links='.urlencode($_GET['links']);
-	if (isset($_GET['images'])) $self .= '&images='.urlencode($_GET['images']);
-	if (isset($_GET['exc'])) $self .= '&exc='.urlencode($_GET['exc']);
-	if (isset($_GET['format'])) $self .= '&format='.urlencode($_GET['format']);
-	if (isset($_GET['callback'])) $self .= '&callback='.urlencode($_GET['callback']);	
-	if (isset($_GET['l'])) $self .= '&l='.urlencode($_GET['l']);
-	if (isset($_GET['lang'])) $self .= '&lang='.urlencode($_GET['lang']);
-	if (isset($_GET['xss'])) $self .= '&xss';
-	if (isset($_GET['use_extracted_title'])) $self .= '&use_extracted_title';
-	if (isset($_GET['use_effective_url'])) $self .= '&use_effective_url';	
-	if (isset($_GET['content'])) $self .= '&content='.urlencode($_GET['content']);
-	if (isset($_GET['summary'])) $self .= '&summary='.urlencode($_GET['summary']);
-	if (isset($_GET['debug'])) $self .= '&debug';
-	if (isset($_GET['parser'])) $self .= '&parser='.urlencode($_GET['parser']);
-	if (isset($_GET['proxy'])) $self .= '&proxy='.urlencode($_GET['proxy']);
-	if (isset($_GET['siteconfig'])) $self .= '&siteconfig='.urlencode($_GET['siteconfig']);
+	if (isset($_GET['html']) && is_string($_GET['html'])) $self .= '&html='.urlencode($_GET['html']);
+	if (isset($_GET['accept']) && is_string($_GET['accept'])) $self .= '&accept='.urlencode($_GET['accept']);		
+	if (isset($_GET['max']) && is_scalar($_GET['max'])) $self .= '&max='.(int)$_GET['max'];
+	if (isset($_GET['links']) && is_string($_GET['links'])) $self .= '&links='.urlencode($_GET['links']);
+	if (isset($_GET['images']) && is_string($_GET['images'])) $self .= '&images='.urlencode($_GET['images']);
+	if (isset($_GET['exc']) && is_string($_GET['exc'])) $self .= '&exc='.urlencode($_GET['exc']);
+	if (isset($_GET['format']) && is_string($_GET['format'])) $self .= '&format='.urlencode($_GET['format']);
+	if (isset($_GET['callback']) && is_string($_GET['callback'])) $self .= '&callback='.urlencode($_GET['callback']);	
+	if (isset($_GET['l']) && is_string($_GET['l'])) $self .= '&l='.urlencode($_GET['l']);
+	if (isset($_GET['lang']) && is_string($_GET['lang'])) $self .= '&lang='.urlencode($_GET['lang']);
+	if (isset($_GET['xss']) && is_string($_GET['xss'])) $self .= ($_GET['xss'] !== '') ? '&xss='.urlencode($_GET['xss']) : '&xss';
+	if (isset($_GET['use_extracted_title']) && is_string($_GET['use_extracted_title'])) $self .= ($_GET['use_extracted_title'] !== '') ? '&use_extracted_title='.urlencode($_GET['use_extracted_title']) : '&use_extracted_title';
+	if (isset($_GET['use_effective_url']) && is_string($_GET['use_effective_url'])) $self .= ($_GET['use_effective_url'] !== '') ? '&use_effective_url='.urlencode($_GET['use_effective_url']) : '&use_effective_url';
+	if (isset($_GET['content']) && is_string($_GET['content'])) $self .= '&content='.urlencode($_GET['content']);
+	if (isset($_GET['summary']) && is_string($_GET['summary'])) $self .= '&summary='.urlencode($_GET['summary']);
+	if (isset($_GET['debug']) && is_string($_GET['debug'])) $self .= ($_GET['debug'] !== '') ? '&debug='.urlencode($_GET['debug']) : '&debug';
+	if (isset($_GET['parser']) && is_string($_GET['parser'])) $self .= '&parser='.urlencode($_GET['parser']);
+	if (isset($_GET['proxy']) && is_string($_GET['proxy'])) $self .= '&proxy='.urlencode($_GET['proxy']);
+	if (isset($_GET['siteconfig']) && is_string($_GET['siteconfig'])) $self .= '&siteconfig='.urlencode($_GET['siteconfig']);
 	return $self;
 }
 
@@ -1446,7 +1496,7 @@ function validate_url($url) {
 			} else {
 				$puny = idn_to_ascii($host);
 			}
-			if ($host != $puny) {
+			if ($puny !== false && $host != $puny) {
 				$pos = strpos($url, $host);
 				if ($pos !== false) {
 					$url = substr_replace($url, $puny, $pos, strlen($host));
@@ -1671,7 +1721,7 @@ function make_absolute_attr($base, $e, $attr) {
 		// unfortunately it does appear on some sites. e.g.  <img src=" /path/to/image.jpg" />
 		$url = trim(str_replace('%20', ' ', $e->getAttribute($attr)));
 		$url = str_replace(' ', '%20', $url);
-		if (!preg_match('!https?://!i', $url)) {
+		if (!preg_match('!^https?://!i', $url)) {
 			if ($absolute = \SimplePie\IRI::absolutize($base, $url)) {
 				$e->setAttribute($attr, $absolute->get_uri());
 			}
@@ -1760,14 +1810,17 @@ function get_single_page($item, $html, $url) {
 		if (!$base_url) $base_url = $url;
 		// If we've got URL, resolve against $base_url
 		if (isset($single_page_url) && ($single_page_url = make_absolute_str($base_url, $single_page_url))) {
-			// check it's not what we have already!
-			if ($single_page_url != $url) {
+			// check it's not what we have already and is permitted by allowed_hosts / blocked_urls
+			if ($single_page_url != $url && url_allowed($single_page_url)) {
 				// it's not, so let's try to fetch it...
 				$_prev_ref = $http->referer;
 				$http->referer = $single_page_url;
 				if (($response = $http->get($single_page_url, true)) && $response['status_code'] < 300) {
 					$http->referer = $_prev_ref;
-					return $response;
+					if (url_allowed($response['effective_url'])) {
+						return $response;
+					}
+					debug('Single-page effective URL blocked by policy');
 				}
 				$http->referer = $_prev_ref;
 			}
@@ -1784,7 +1837,8 @@ function get_mime_action_info($headers) {
 	global $options;
 	// check if action defined for returned Content-Type
 	$info = array();
-	if (preg_match('!^Content-Type:\s*(([-\w]+)/([-\w\+]+))!im', $headers, $match)) {
+	if (preg_match_all('!^Content-Type:\s*(([-\w]+)/([-\w.+]+))!im', $headers, $matches, PREG_SET_ORDER)) {
+		$match = end($matches);
 		// look for full mime type (e.g. image/jpeg) or just type (e.g. image)
 		// match[1] = full mime type, e.g. image/jpeg
 		// match[2] = first part, e.g. image
@@ -1804,10 +1858,17 @@ function get_mime_action_info($headers) {
 }
 
 function remove_url_cruft($url) {
-	// remove google analytics for the time being
-	// regex adapted from http://navitronic.co.uk/2010/12/removing-google-analytics-cruft-from-urls/
-	// https://gist.github.com/758177
-	return preg_replace('/(\?|\&)utm_[a-z]+=[^\&]+/', '', $url);
+	$parts = explode('#', $url, 2);
+	$base_and_query = explode('?', $parts[0], 2);
+	if (count($base_and_query) < 2) return $url;
+	$kept = array();
+	foreach (explode('&', $base_and_query[1]) as $param) {
+		if ($param === '' || preg_match('/^utm_[a-z]+=/i', $param)) continue;
+		$kept[] = $param;
+	}
+	$out = $base_and_query[0] . (!empty($kept) ? '?' . implode('&', $kept) : '');
+	if (isset($parts[1])) $out .= '#' . $parts[1];
+	return $out;
 }
 
 function make_substitutions($string) {
@@ -1835,7 +1896,7 @@ function get_cache() {
 		}
 		$backendOptions = array(
 			'cache_dir' => $_cdir, // directory where to put the cache files
-			'file_locking' => false,
+			'file_locking' => true,
 			'read_control' => true,
 			'read_control_type' => 'strlen',
 			'hashed_directory_level' => $options->cache_directory_level,
@@ -1853,7 +1914,7 @@ function debug($msg) {
 	global $debug_mode;
 	if ($debug_mode) {
 		echo '* ',$msg,"\n";
-		ob_flush();
+		if (ob_get_level() > 0) ob_flush();
 		flush();
 	}
 }
