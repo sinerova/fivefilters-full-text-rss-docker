@@ -86,6 +86,47 @@ switch ($path) {
         header('Location: /article.html', true, 301);
         return true;
 
+    case '/redirect-utm':
+        header('Location: /article.html?utm_source=rss&id=42', true, 302);
+        return true;
+
+    case '/gzip-meta-refresh.html':
+        header('Content-Type: text/html; charset=utf-8');
+        header('Content-Encoding: gzip');
+        echo gzencode('<html><head><meta http-equiv="refresh" content="0; url=/article.html"></head><body>wait</body></html>', 6);
+        return true;
+
+    case '/echo-accept-encoding.html':
+        header('Content-Type: text/html; charset=utf-8');
+        $ae = $_SERVER['HTTP_ACCEPT_ENCODING'] ?? '';
+        echo '<html><body><p>AE=' . htmlspecialchars($ae, ENT_QUOTES, 'UTF-8') . '</p></body></html>';
+        return true;
+
+    case '/gzip-empty.pdf':
+        header('Content-Type: application/pdf');
+        header('Content-Encoding: gzip');
+        return true;
+
+    case '/single-page-host.html':
+        $target = isset($_GET['to']) ? (string)$_GET['to'] : '/article.html';
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="en"><head><title>Original Page</title></head><body>'
+            . '<a class="print" href="' . htmlspecialchars($target, ENT_QUOTES, 'UTF-8') . '">Print</a>'
+            . '<article><p>Original page body paragraph with enough words and commas, sentences, and safe prose to be extracted cleanly by readability heuristics.</p>'
+            . '<p>Second original paragraph, also long enough, with more words, more commas, and more content so scoring selects this container cleanly.</p>'
+            . '<p>Third original paragraph with additional prose, punctuation, and details to comfortably exceed the extraction minimum threshold.</p></article>'
+            . '</body></html>';
+        return true;
+
+    case '/relative-http-query.html':
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="en"><head><title>Query Link</title></head><body>'
+            . '<article><p>Article paragraph with a relative link whose query string contains an absolute URL and enough prose, commas, and sentences for readability.</p>'
+            . '<p>Second paragraph with <a href="/go?next=http://other.example/x">relative redirect link</a> and enough words, commas, and sentences for scoring.</p>'
+            . '<p>Third paragraph adding more ordinary prose, commas, and structure so the article container always exceeds readability thresholds.</p>'
+            . '</article></body></html>';
+        return true;
+
     case '/redirect-loop':
         $hop = isset($_GET['h']) ? ((int)$_GET['h'] + 1) : 1;
         header('Location: /redirect-loop?h=' . $hop, true, 302);

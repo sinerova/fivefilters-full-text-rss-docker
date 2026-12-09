@@ -50,7 +50,7 @@ final class RepoConventionsTest extends TestCase
         'libraries/humble-http-agent/RollingCurl.php' => ['curl_init', 'curl_multi_init', 'curl_exec', 'curl_multi_exec'],
         // Not reachable: makefulltextfeed.php registers SimplePie_HumbleHttpAgent in place of \SimplePie\File.
         'libraries/simplepie/src/File.php' => ['curl_init', 'curl_exec', 'fsockopen', 'file_get_contents'],
-        'libraries/humble-http-agent/HumbleHttpAgent.php' => ['curl_multi_init', 'stream_context_create', 'file_get_contents'],
+        'libraries/humble-http-agent/HumbleHttpAgent.php' => ['curl_multi_init'],
         'libraries/SafeHttpUrl.php' => ['curl_init', 'curl_exec', 'stream_context_create', 'fsockopen', 'stream_socket_client', 'get_headers'],
     ];
 
@@ -193,6 +193,14 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $patterns = self::deniedPatterns(self::read('docker/ftr-site.conf'));
         $this->assertNotEmpty($patterns);
         $this->assertSame([], self::exposedFiles(self::files(FTR_APP_DIR), $patterns), 'A file in app/ that must not be served needs a rule in the LocationMatch of docker/ftr-site.conf (and a check in tests/container/smoke.sh). One that must be served goes in SERVED here.');
+        // Internal PHP files must also match when PATH_INFO is appended (e.g. /config.php/x).
+        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x'] as $pathInfo) {
+            $denied = false;
+            foreach ($patterns as $re) {
+                $denied = $denied || preg_match($re, $pathInfo) === 1;
+            }
+            $this->assertTrue($denied, "PATH_INFO variant must be denied by docker/ftr-site.conf: $pathInfo");
+        }
     }
 
     public function testServedFileLintReportsSeededViolations(): void
@@ -276,7 +284,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         }
         $bad = [];
         $hostCopy = static fn($s) => in_array($s[0], ['COPY', 'ADD'], true) && !preg_match('~--from=~', $s[1]);
-        foreach (['php-target', 'php-build', 'tidy-build', 'runtime-os'] as $slow) {
+        foreach (['php-target', 'php-build', 'runtime-os'] as $slow) {
             foreach ($stages[$slow]['steps'] ?? [] as $s) {
                 if ($hostCopy($s)) {
                     $bad[] = "stage $slow copies a repository file:" . $s[1];

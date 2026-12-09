@@ -12,6 +12,8 @@ Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-dock
   spl_object_id() (PHP 8 CurlHandle objects); count() declares its int return type;
   transfers abort when the body exceeds HumbleHttpAgent::MAX_RESPONSE_BYTES.
 - 2026-11-22: the cURL error number is recorded in each request's info.
+- 2026-12-08: allow window_size >= 1 for rolling windows and avoid busy-spin when
+  curl_multi_select() returns -1.
 
 Licence text: ../../LICENSE-Apache-2.0.txt. The Apache licence applies to this file only;
 the other files in this directory are AGPL-3.0.
@@ -237,7 +239,9 @@ class RollingCurl implements Countable {
      * @return string|bool
      */
     public function execute($window_size = null) {
-        // rolling curl window must always be greater than 1
+        if (sizeof($this->requests) == 0) {
+            return true;
+        }
         if (sizeof($this->requests) == 1) {
             return $this->single_curl();
         } else {
@@ -289,8 +293,8 @@ class RollingCurl implements Countable {
         if (sizeof($this->requests) < $this->window_size)
             $this->window_size = sizeof($this->requests);
 
-        if ($this->window_size < 2) {
-            throw new RollingCurlException("Window size must be greater than 1");
+        if ($this->window_size < 1) {
+            throw new RollingCurlException("Window size must be at least 1");
         }
 
         $master = curl_multi_init();
@@ -341,6 +345,8 @@ class RollingCurl implements Countable {
                     $key = spl_object_id($ch);
                     $this->requestMap[$key] = $i;
                     $i++;
+                    // Ensure the loop continues even if all previously active handles finished in the same tick.
+                    $running = 1;
                 }
 
                 // remove the curl handle that just completed
@@ -348,12 +354,12 @@ class RollingCurl implements Countable {
 
             }
 
-            // Block for data in / output; error handling is done by curl_multi_exec
-            //if ($running) curl_multi_select($master, $this->timeout);
-			// removing timeout as it causes problems on Windows with PHP 5.3.5 and Curl 7.20.0
-			if ($running) curl_multi_select($master);
+            // Block for data in / output; sleep briefly if curl_multi_select returns -1 to avoid a busy loop.
+            if ($running && curl_multi_select($master) === -1) {
+                usleep(1000);
+            }
 
-        } while ($running);
+        } while ($running || !empty($this->requestMap));
         curl_multi_close($master);
         return true;
     }

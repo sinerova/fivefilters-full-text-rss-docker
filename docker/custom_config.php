@@ -504,7 +504,7 @@ $options->content_type_exc = array(
 // This corresponds to Zend_Cache's hashed_directory_level
 // see http://framework.zend.com/manual/en/zend.cache.backends.html
 // It's best not to change this if you're unsure.
-$options->cache_directory_level = 0;
+$options->cache_directory_level = 1;
 
 // Cache cleanup
 // -------------
@@ -540,32 +540,3 @@ $options->public_url = '';
 /////////////////////////////////////////////////
 
 if (!defined('_FF_FTR_VERSION')) define('_FF_FTR_VERSION', '3.8');
-
-if (basename(__FILE__) == 'config.php') {
-	if (file_exists(dirname(__FILE__).'/custom_config.php')) {
-		require_once dirname(__FILE__).'/custom_config.php';
-	}
-	
-	// check for environment variables - often used on cloud platforms
-	// environment variables should be prefixed with 'ftr_', e.g.
-	// ftr_max_entries: 1
-	// will set the max_entries value to 1.
-	foreach ($options as $_key=>&$_val) {
-		$_key = "ftr_$_key";
-		if (($_env = getenv($_key)) !== false) {
-			if (is_array($_val)) {
-				if ($_key === 'ftr_admin_credentials') {
-					$_val = array_combine(array('username', 'password'), array_map('trim', explode(':', $_env, 2)));
-					if ($_val === false) $_val = array('username'=>'admin', 'password'=>'');
-				}
-			} elseif ($_env === 'true' || $_env === 'false') {
-				$_val = ($_env === 'true');
-			} elseif (is_numeric($_env)) {
-				$_val = (int)$_env;
-			} else { // string
-				$_val = $_env;
-			}
-		}
-	}
-	unset($_key, $_val, $_env);
-}

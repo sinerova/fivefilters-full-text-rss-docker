@@ -3,7 +3,7 @@
 # Site rules: fivefilters/ftr-site-config (CC0), pinned to the commit below.
 # Update process: see docs/RELEASING.md.
 #
-# Layer caching: the slow stages (php-build, tidy-build, runtime-os, sources-fetch's download) use no file
+# Layer caching: the slow stages (php-build, runtime-os, sources-fetch's download) use no file
 # from this repository, so an edit to app/ or docker/ rebuilds only the small layers at the end of the final
 # stage. Add repository files there, and declare each ARG just before the step that uses it.
 
@@ -29,20 +29,6 @@ RUN git init -q . && \
     git checkout -q FETCH_HEAD && \
     test "$(git rev-parse HEAD)" = "${SITE_CONFIG_COMMIT}" && \
     rm -rf .git
-
-
-# Build the tidy extension against libtidy-dev, then record which runtime package
-# provides the shared libtidy so the runtime stage installs only that shared library.
-FROM ${PHP_IMAGE} AS tidy-build
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends libtidy-dev && \
-    docker-php-ext-install tidy && \
-    mkdir -p /out && \
-    lib="$(ldd "$(php -r 'echo ini_get("extension_dir");')/tidy.so" | awk '/libtidy/ {print $3}')" && \
-    test -n "$lib" && \
-    dpkg -S "$(readlink -f "$lib")" | head -n1 | cut -d: -f1 > /out/runtime-pkg && \
-    test -s /out/runtime-pkg && \
-    cp "$(php -r 'echo ini_get("extension_dir");')/tidy.so" /out/tidy.so
 
 
 # What the base image is on the target platform: its architecture, the configure command it compiled PHP
@@ -79,7 +65,7 @@ RUN set -eux; \
     arch="$(cat /target/arch)"; \
     triplet="$(dpkg-architecture -A "$arch" -q DEB_TARGET_GNU_TYPE)"; \
     multiarch="$(dpkg-architecture -A "$arch" -q DEB_TARGET_MULTIARCH)"; \
-    pkgs="apache2-dev libargon2-dev libcurl4-openssl-dev libedit-dev libonig-dev libsodium-dev libsqlite3-dev libssl-dev libxml2-dev zlib1g-dev"; \
+    pkgs="apache2-dev libargon2-dev libcurl4-openssl-dev libedit-dev libonig-dev libsodium-dev libsqlite3-dev libssl-dev libtidy-dev libxml2-dev zlib1g-dev"; \
     cross=; \
     if [ "$arch" != "$(dpkg --print-architecture)" ]; then \
         cross=/usr/local/cross/bin; \
@@ -110,9 +96,10 @@ RUN set -eux; \
     case "$cmd" in *"'--with-readline'"*) ;; *) echo "The base image no longer passes --with-readline: review this stage." >&2; exit 1 ;; esac; \
     cmd="$(printf '%s' "$cmd" | sed -e "s/'--with-readline'/'--with-libedit'/" \
         -e "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
-    # The PHP 8.6 base image no longer builds mbstring (it dropped --enable-mbstring), and this application needs it\
-    # (libonig-dev, above, is its only library). Add it where PHP 8.4's configure command had it.\
+    # The PHP 8.6 base image no longer builds mbstring (it dropped --enable-mbstring), and this application needs\
+    # both mbstring (libonig-dev) and tidy (libtidy-dev). Add them where PHP 8.4's configure command had mbstring.\
     case "$cmd" in *"'--enable-mbstring'"*) ;; *"'--enable-mysqlnd'"*) cmd="$(printf '%s' "$cmd" | sed "s/'--enable-mysqlnd'/'--enable-mbstring' '--enable-mysqlnd'/")" ;; *) echo "No place to add --enable-mbstring: review this stage." >&2; exit 1 ;; esac; \
+    case "$cmd" in *"'--with-tidy"* ) ;; *) cmd="$cmd '--with-tidy=shared'" ;; esac; \
     ext_dir="$(cat /target/extension-dir)"; \
     export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"; \
     docker-php-source extract; \
@@ -124,22 +111,26 @@ RUN set -eux; \
     # The same build as "make": the Zend VM and the JIT, the largest files, first, so that the build does not\
     # wait for them at the end.\
     make -j "$(nproc)" Zend/zend_execute.lo ext/opcache/jit/zend_jit.lo all; \
-    mkdir -p /out/usr/local/bin /out/usr/lib/apache2/modules "/out$ext_dir"; \
+    mkdir -p /out/usr/local/bin /out/usr/lib/apache2/modules "/out$ext_dir" /meta; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
     install -m 0644 libs/libphp.so /out/usr/lib/apache2/modules/libphp.so; \
-    # OPcache is built into PHP since 8.5: sodium is the only shared extension.\
-    install -m 0755 modules/sodium.so "/out$ext_dir/"; \
-    strip --strip-all /out/usr/local/bin/php "/out$ext_dir/sodium.so"; \
+    # OPcache is built into PHP since 8.5: sodium and tidy are the shared extensions.\
+    install -m 0755 modules/sodium.so modules/tidy.so "/out$ext_dir/"; \
+    strip --strip-all /out/usr/local/bin/php "/out$ext_dir/sodium.so" "/out$ext_dir/tidy.so"; \
     strip --strip-unneeded /out/usr/lib/apache2/modules/libphp.so; \
+    # Record which runtime package provides the target's shared libtidy so runtime-os installs only that library.\
+    libtidy="$(readlink -f "/usr/lib/$multiarch/libtidy.so")"; \
+    test -n "$libtidy"; \
+    dpkg -S "$libtidy" | head -n1 | cut -d: -f1 > /meta/tidy-runtime-pkg; \
+    test -s /meta/tidy-runtime-pkg; \
     # Direct dependencies; readelf reads any architecture. runtime-os checks the indirect ones with ldd.\
     if readelf -d /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory)'; then \
         echo "PHP is still linked against GNU Readline" >&2; exit 1; \
     fi; \
     /out/usr/local/bin/php -n -i | grep -E '^(Readline library|Configure Command) =>'; \
-    # What the application needs from the base image's build, and the base image's thread-safety choice\
-    # (tidy-build compiles tidy.so with the base image's PHP, so the two must match).\
-    for m in mbstring "Zend OPcache" sodium; do \
-        /out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -m | grep -qix "$m" || { echo "The compiled PHP lacks $m" >&2; exit 1; }; \
+    # What the application needs from the compiled PHP, and the base image's thread-safety choice.\
+    for m in mbstring "Zend OPcache" sodium tidy; do \
+        /out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -d extension=tidy -m | grep -qix "$m" || { echo "The compiled PHP lacks $m" >&2; exit 1; }; \
     done; \
     test "$(/out/usr/local/bin/php -n -r 'echo PHP_ZTS;')" = "$(php -r 'echo PHP_ZTS;')"; \
     test "$(/out/usr/local/bin/php -n -r 'echo ini_get("extension_dir");')" = "$ext_dir"
@@ -151,13 +142,13 @@ RUN set -eux; \
 # No file from this repository is added here: the final stage copies this rootfs as one layer, so anything
 # added here would rebuild and re-ship that whole layer each time it changed.
 FROM ${PHP_IMAGE} AS runtime-os
-COPY --from=tidy-build /out/ /tmp/tidy/
-# PHP compiled with libedit (php-build stage) replaces the base image's build.
+# PHP compiled with libedit, mbstring and tidy (php-build stage) replaces the base image's build.
 COPY --from=php-build /out/ /
+COPY --from=php-build /meta/tidy-runtime-pkg /tmp/tidy-runtime-pkg
 RUN set -eux; \
     apt-get update; \
     # libonig5: mbstring's regex library (the PHP 8.6 base image has no mbstring, so no longer installs it).\
-    apt-get install -y --no-install-recommends "$(cat /tmp/tidy/runtime-pkg)" libedit2 libonig5; \
+    apt-get install -y --no-install-recommends "$(cat /tmp/tidy-runtime-pkg)" libedit2 libonig5; \
     # Nothing uses GNU Readline any more. dpkg refuses to remove it if another package depends on it.\
     readline="$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libreadline*' 'readline-common' 2>/dev/null | awk '$1 == "installed" { print $2 }')"; \
     [ -z "$readline" ] || dpkg --purge $readline; \
@@ -169,9 +160,9 @@ RUN set -eux; \
     # Pick up Debian security fixes that the pinned base image does not have yet. Only packages that are already\
     # installed are upgraded. Remove a package from this list once the base image carries the fix.\
     apt-get install -y --no-install-recommends --only-upgrade libzstd1; \
-    cp /tmp/tidy/tidy.so "$(php -r 'echo ini_get("extension_dir");')/tidy.so"; \
     echo "extension=tidy" > /usr/local/etc/php/conf.d/docker-php-ext-tidy.ini; \
-    a2dismod -f autoindex status || true; \
+    a2dismod -f autoindex status negotiation auth_basic authn_file access_compat || true; \
+    a2enmod headers; \
     echo "ServerName localhost" > /etc/apache2/conf-available/servername.conf; \
     a2enconf servername; \
     # The base image compiles PHP from source. Its licence texts (PHP with the Zend Engine, TSRM and the libraries\
@@ -303,7 +294,7 @@ EXPOSE 8080
 VOLUME ["/var/www/html/cache"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["php", "-r", "$c=stream_context_create(['http'=>['timeout'=>3,'ignore_errors'=>true]]); $b=@file_get_contents('http://127.0.0.1:8080/robots.txt',false,$c); exit(($b!==false && ($h=http_get_last_response_headers()) && strpos($h[0],' 200 ')!==false)?0:1);"]
+    CMD ["php", "-d", "allow_url_fopen=1", "-r", "$c=stream_context_create(['http'=>['timeout'=>3,'ignore_errors'=>true]]); $b=@file_get_contents('http://127.0.0.1:8080/robots.txt',false,$c); exit(($b!==false && ($h=http_get_last_response_headers()) && strpos($h[0],' 200 ')!==false)?0:1);"]
 
 ENTRYPOINT ["docker-php-entrypoint"]
 CMD ["apache2-foreground"]

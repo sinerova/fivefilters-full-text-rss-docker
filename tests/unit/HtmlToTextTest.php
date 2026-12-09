@@ -131,4 +131,17 @@ final class HtmlToTextTest extends TestCase
         $html = str_repeat('<div>', 400) . 'deep text' . str_repeat('</div>', 400);
         $this->assertStringContainsString('deep text', HtmlToText::convert($html));
     }
+
+    public function testListItemsWithBlockChildrenKeepMarkersAndDoNotLeak(): void
+    {
+        $ul = HtmlToText::convert('<ul><li><p>First</p></li><li><p>Second</p></li></ul>');
+        $this->assertSame("* First\n* Second", $ul);
+
+        $ol = HtmlToText::convert('<ol><li><p>One</p><p>More</p></li><li><div>Two</div></li></ol>');
+        $this->assertSame("1. One\n\n  More\n\n2. Two", $ol);
+
+        // An empty <li> must not leak its bullet marker onto a following paragraph.
+        $afterEmpty = HtmlToText::convert('<ul><li></li></ul><p>After list</p>');
+        $this->assertSame('After list', $afterEmpty);
+    }
 }
