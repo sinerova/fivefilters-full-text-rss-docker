@@ -34,6 +34,7 @@ if (PHP_VERSION_ID < 80000) libxml_disable_entity_loader(true);
 // Never send errors to clients (path/stack-trace disclosure, corrupts XML output); log instead.
 ini_set("display_errors", 0);
 ini_set("log_errors", 1);
+$_ftr_request_start = microtime(true);
 
 if (!defined('_FF_FTR_MODE')) define('_FF_FTR_MODE', 'full');
 
@@ -608,8 +609,13 @@ if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FT
 	// the given HTML (it will always return this HTML)
 	$http = new HumbleHttpAgentDummy($_REQUEST['inputhtml']);
 } else {
+	$_ftr_max_wall = isset($options->max_wall_time) ? max(0, (int)$options->max_wall_time) : 50;
+	$_ftr_deadline = ($_ftr_max_wall > 0) ? ($_ftr_request_start + $_ftr_max_wall) : 0.0;
 	$_req_options = array(
 		'timeout' => max(1, (int)($options->http_timeout ?? 15)),
+		'low_speed_limit' => isset($options->http_low_speed_limit) ? max(0, (int)$options->http_low_speed_limit) : 1024,
+		'low_speed_time' => isset($options->http_low_speed_time) ? max(0, (int)$options->http_low_speed_time) : 10,
+		'deadline' => $_ftr_deadline,
 		'max_response_bytes' => max(1024, (int)($options->max_response_bytes ?? HumbleHttpAgent::MAX_RESPONSE_BYTES)),
 		'max_redirects' => max(0, min(10, (int)($options->max_redirects ?? HumbleHttpAgent::MAX_REDIRECTS))),
 		'max_parallel_requests' => max(1, min(20, (int)($options->max_parallel_requests ?? 5))),
@@ -941,6 +947,11 @@ foreach ($items as $key => $item) {
 				$multi_page_content = array();
 				$_page_base_url = $base_url;
 				while (count($multi_page_urls) < $max_multipage && ($next_page_url = $extractor->getNextPageUrl())) {
+					if (method_exists($http, 'isDeadlineExceeded') && $http->isDeadlineExceeded()) {
+						debug('Request wall-clock deadline reached during multipage traversal');
+						$multi_page_content = array();
+						break;
+					}
 					debug('--------');
 					debug('Processing next page: '.$next_page_url);
 					// If we've got URL, resolve against $_page_base_url
@@ -1148,7 +1159,21 @@ foreach ($items as $key => $item) {
 	} elseif ($xss_filter) {
 		// filter xss?
 		debug('Filtering HTML to remove XSS');
-		$html = htmLawed::hl($html, array('safe'=>1, 'deny_attribute'=>'style', 'comment'=>1, 'cdata'=>1));
+		// Drop style/template blocks (including their body text) before htmLawed so denied tags do not leave stray CSS/markup.
+		$_stripped = preg_replace('!<(style|template)\b[^>]*>.*?</\1\s*>!is', '', $html);
+		if ($_stripped !== null) {
+			$html = $_stripped;
+		}
+		unset($_stripped);
+		$html = htmLawed::hl($html, array(
+			'safe' => 1,
+			'elements' => '*-style-link-meta-form-input-button-select-textarea-template-noscript-base',
+			'schemes' => 'href: http, https, mailto; *: http, https',
+			'deny_attribute' => 'style',
+			'hook_tag' => 'ftr_sanitize_html_tag',
+			'comment' => 1,
+			'cdata' => 1,
+		));
 	}
 
 	// add content
@@ -1742,6 +1767,29 @@ function make_absolute_str($base, $url) {
 		return false;
 	}
 }
+function ftr_sanitize_html_tag($element, $attributes = 0) {
+	if ($attributes === 0) {
+		return "</{$element}>";
+	}
+	static $empty = array('area'=>1, 'br'=>1, 'col'=>1, 'command'=>1, 'embed'=>1, 'hr'=>1, 'img'=>1, 'input'=>1, 'isindex'=>1, 'keygen'=>1, 'link'=>1, 'meta'=>1, 'param'=>1, 'source'=>1, 'track'=>1, 'wbr'=>1);
+	if (is_array($attributes) && isset($attributes['srcset'])) {
+		$decoded = html_entity_decode($attributes['srcset'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		$clean = Srcset::sanitize($decoded);
+		if ($clean !== '') {
+			$attributes['srcset'] = htmlspecialchars($clean, ENT_QUOTES, 'UTF-8');
+		} else {
+			unset($attributes['srcset'], $attributes['sizes']);
+		}
+	}
+	$attrStr = '';
+	if (is_array($attributes)) {
+		foreach ($attributes as $k => $v) {
+			$attrStr .= " {$k}=\"{$v}\"";
+		}
+	}
+	return "<{$element}{$attrStr}" . (isset($empty[$element]) ? ' /' : '') . '>';
+}
+
 function make_html($dom, $inner=false) {
 	static $html5 = null;
 	if ($html5 === null) {

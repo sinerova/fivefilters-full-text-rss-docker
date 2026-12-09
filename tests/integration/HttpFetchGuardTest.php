@@ -237,6 +237,72 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertSame(array('a=1'), CookieJar::extractCookies($headers));
     }
 
+    public function testWallClockDeadlineAbortsImmediateAndInFlightFetches(): void
+    {
+        // Already-expired deadline must short-circuit without dispatching any network transfer.
+        $expired = new HumbleHttpAgent(
+            array('timeout' => 5, 'deadline' => microtime(true) - 1.0),
+            HumbleHttpAgent::METHOD_CURL_MULTI
+        );
+        $start = microtime(true);
+        $this->assertFalse($expired->get(self::base() . '/slow'));
+        $this->assertLessThan(1.0, microtime(true) - $start, 'expired deadline must return immediately');
+
+        // Tight deadline must cut a 5s transfer short even when per-request timeout is 15s.
+        $tight = new HumbleHttpAgent(
+            array('timeout' => 15, 'deadline' => microtime(true) + 1.0),
+            HumbleHttpAgent::METHOD_CURL_MULTI
+        );
+        $start = microtime(true);
+        $this->assertFalse($tight->get(self::base() . '/slow'));
+        $this->assertLessThan(3.5, microtime(true) - $start, 'in-flight deadline must abort before per-request timeout');
+    }
+
+    public function testLowSpeedGuardAbortsSlowDripResponse(): void
+    {
+        $agent = new HumbleHttpAgent(
+            array('timeout' => 15, 'low_speed_limit' => 1024, 'low_speed_time' => 1),
+            HumbleHttpAgent::METHOD_CURL_MULTI
+        );
+        $start = microtime(true);
+        $r = $agent->get(self::base() . '/drip');
+        $elapsed = microtime(true) - $start;
+        $this->assertFalse($r, 'slow-drip response below low-speed threshold must be aborted');
+        $this->assertLessThan(4.5, $elapsed, 'low-speed guard must abort well before the 15s timeout');
+    }
+
+    public function testOutboundHeaderValuesStripCrLfAndNul(): void
+    {
+        $agent = self::agent();
+        $agent->userAgentDefault = "TestAgent/1.0\r\nX-Injected: pwned\0tail";
+        $agent->referer = "http://ref.example/\r\nX-Injected: fromref";
+        $r = $agent->get(self::base() . '/echo-headers.html');
+        $this->assertIsArray($r);
+        $this->assertSame(200, $r['status_code']);
+        $this->assertStringContainsString('XINJ=</p>', (string)$r['body'], 'CR/LF must not inject extra HTTP headers');
+        $this->assertStringContainsString('UA=TestAgent/1.0X-Injected: pwnedtail', (string)$r['body']);
+    }
+
+    public function testCookieJarRejectsBareTldDomainsAndControlChars(): void
+    {
+        require_once FTR_APP_DIR . '/libraries/humble-http-agent/CookieJar.php';
+        $jar = new CookieJar();
+        $jar->storeCookies(
+            'https://sub.example.com/path',
+            array(
+                'bad1=1; Domain=.com',
+                'bad2=2; Domain=.com.',
+                'bad3=3; Domain=com',
+                'bad4=4; Domain=local',
+                "good=ok\r\nInjected; Domain=.example.com",
+            )
+        );
+        $otherCom = $jar->getMatchingCookies('https://other.com/path');
+        $this->assertSame('', $otherCom, 'TLD-scoped cookies must never be sent to unrelated .com domains');
+        $sameSite = $jar->getMatchingCookies('https://a.example.com/path');
+        $this->assertSame('good=okInjected', $sameSite, 'valid subdomain cookie is kept with control chars stripped');
+    }
+
     /** Access the agent's per-URL request map for assertions. */
     private static function requestsOf(HumbleHttpAgent $agent): array
     {

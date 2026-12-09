@@ -3,6 +3,10 @@ require_once(dirname(__FILE__).'/session_csrf.php');
 ob_start();
 function tpl_header($title='Full-Text RSS Admin Area') {
 global $admin_page;
+if (!headers_sent()) {
+	header("X-Robots-Tag: noindex, nofollow", true);
+	header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'", true);
+}
 $safe_title = htmlspecialchars((string)$title, ENT_QUOTES, 'UTF-8');
 ?>
 <!DOCTYPE html>
@@ -18,6 +22,7 @@ $safe_title = htmlspecialchars((string)$title, ENT_QUOTES, 'UTF-8');
 	<script type="text/javascript" src="../js/bootstrap-tab.js"></script>
 	<script type="text/javascript" src="codemirror/codemirror.js"></script>
 	<script type="text/javascript" src="codemirror/properties.js"></script>
+	<script type="text/javascript" src="../js/admin-edit-pattern.js"></script>
 	<link rel="stylesheet" href="codemirror/codemirror.css" />
   <style>
 	html, body { background-color: #eee; }
@@ -40,7 +45,6 @@ $safe_title = htmlspecialchars((string)$title, ENT_QUOTES, 'UTF-8');
       <div class="container">
 	  <a class="brand" href="../">Full-Text RSS</a>
 		<ul class="nav">
-		  <li <?php if (@$admin_page == 'update') echo 'class="active"'; ?>><a href="update.php">Update patterns</a></li>
 		  <li <?php if (@$admin_page == 'edit-pattern') echo 'class="active"'; ?>><a href="edit-pattern.php">Edit patterns</a></li>
 		  <li>
 			<form method="post" action="index.php" style="margin: 0; display: inline;">

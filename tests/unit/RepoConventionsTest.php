@@ -157,7 +157,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     /** Files meant to be fetched over HTTP. Everything else under app/ must be denied by docker/ftr-site.conf. */
     private const SERVED = [
         'index.php', 'makefulltextfeed.php', 'extract.php', 'robots.txt', 'license.txt', 'LICENSE-Apache-2.0.txt',
-        'admin/index.php', 'admin/login.php', 'admin/edit-pattern.php', 'admin/update.php',
+        'admin/index.php', 'admin/login.php', 'admin/edit-pattern.php',
     ];
     private const SERVED_PREFIXES = ['css/', 'js/', 'images/', 'admin/codemirror/'];
 
@@ -194,7 +194,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertNotEmpty($patterns);
         $this->assertSame([], self::exposedFiles(self::files(FTR_APP_DIR), $patterns), 'A file in app/ that must not be served needs a rule in the LocationMatch of docker/ftr-site.conf (and a check in tests/container/smoke.sh). One that must be served goes in SERVED here.');
         // Internal PHP files must also match when PATH_INFO is appended (e.g. /config.php/x).
-        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x'] as $pathInfo) {
+        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/admin/update.php/x'] as $pathInfo) {
             $denied = false;
             foreach ($patterns as $re) {
                 $denied = $denied || preg_match($re, $pathInfo) === 1;

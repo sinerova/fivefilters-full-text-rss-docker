@@ -183,8 +183,11 @@ class CookieJar
             if (isset($tmp_cookie['domain']) && ($tmp_cookie['domain'] != $request_host) &&
                     ($tmp_cookie['domain'] != ".$request_host")) {
                 $domain = $tmp_cookie['domain'];
-                if ((strpos($domain, '.') === false) && ($domain != 'local')) {
-                    $this->debug(' - domain "'.$domain.'" has no dot and is not a local domain');
+                // Reject empty, bare TLD (e.g. ".com", "com"), or single-label domains:
+                // RFC 6265 requires at least an embedded dot for domain-scoped cookies.
+                $trimmed_domain = trim($domain, '.');
+                if ($trimmed_domain === '' || strpos($trimmed_domain, '.') === false) {
+                    $this->debug(' - domain "'.$domain.'" has no embedded dot');
                     continue;
                 }
                 if (preg_match('/\.[0-9]+$/', $domain)) {
@@ -289,6 +292,8 @@ class CookieJar
     */
     function set_cookie($domain, $path, $name, $value, $secure=false, $expires=null)
     {
+        $name = str_replace(array("\r", "\n", "\0"), '', (string)$name);
+        $value = str_replace(array("\r", "\n", "\0"), '', (string)$value);
         if ($domain == '') return;
         if ($path == '') return;
         if ($name == '') return;
