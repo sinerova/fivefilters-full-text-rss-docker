@@ -525,6 +525,11 @@ $options->max_multipage = 10;
 $options->max_response_bytes = 10485760;
 // Per-request HTTP timeout in seconds.
 $options->http_timeout = 15;
+// Total wall-clock budget (seconds) for all outbound HTTP fetches in a single request (0 disables).
+$options->max_wall_time = 50;
+// Abort slow-drip transfers averaging fewer than http_low_speed_limit bytes/sec for http_low_speed_time seconds (0 disables).
+$options->http_low_speed_limit = 1024;
+$options->http_low_speed_time = 10;
 // Maximum HTTP or HTML meta-refresh redirect hops per URL.
 $options->max_redirects = 5;
 // Maximum concurrent outbound cURL transfers (1 to 20). Measured with 25 articles at 200 ms each:

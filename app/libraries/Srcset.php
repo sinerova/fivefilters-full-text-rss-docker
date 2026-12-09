@@ -66,4 +66,22 @@ final class Srcset {
 		}
 		return implode(', ', $kept);
 	}
+
+	/**
+	 * Keep only candidates whose URL is already http(s):// and whose descriptor is empty or "<n>w"/"<n>x".
+	 * Used by the XSS filter so fallback descriptions (and HTML when rewrite_relative_urls is disabled)
+	 * cannot emit javascript:, data:, or file:// candidates inside srcset attributes.
+	 */
+	public static function sanitize($srcset) {
+		$srcset = (string)$srcset;
+		if ($srcset === '' || strlen($srcset) > self::MAX_LENGTH) return '';
+		$kept = array();
+		foreach (self::parse($srcset) as $candidate) {
+			list($url, $desc) = $candidate;
+			if (!preg_match('!^https?://\S+$!i', $url) || substr($url, -1) === ',') continue;
+			if ($desc !== '' && !preg_match('/^\d+(\.\d+)?[wx]$/i', $desc)) continue;
+			$kept[] = ($desc === '') ? $url : $url.' '.$desc;
+		}
+		return implode(', ', $kept);
+	}
 }
