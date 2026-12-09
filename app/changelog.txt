@@ -8,6 +8,16 @@ affiliated with FiveFilters.org. The entries above "3.8.2 (unreleased)" are thos
 dated by release; the version string in the code stays 3.8. The entries from
 "3.8.2 (unreleased)" down are FiveFilters' own changelog.
 
+3.8.6-hardened (2026-12-09)
+ - Hardening: HTML sanitization now strips <style>, <link>, <meta>, <form>, <input>, <button>, <select>, <textarea>, <template>, <noscript> and <base> elements, restricts allowed URL schemes to http, https and mailto (blocking file:// and others), and sanitizes srcset attributes on fallback feed descriptions
+ - Hardening: Apache blocks PATH_INFO bypasses on internal PHP files and denies /admin/update.php, disables MultiViews and unused modules, and sends X-Frame-Options, X-Content-Type-Options and Referrer-Policy headers. The web UI and admin pages enforce a Content-Security-Policy with script-src 'self' (default-src 'none' on admin login)
+ - Hardening: outbound transfers enforce a per-request wall-clock deadline (max_wall_time, default 50 s) and low-speed cutoff (http_low_speed_limit 1024 B/s for http_low_speed_time 10 s), strip CR/LF/NUL from outbound headers and cookie values, reject bare TLD cookie domains, and enforce allowed_hosts/blocked_urls on single-page and multi-page redirects
+ - Hardening: constant-time hash_equals() for API key verification, allowed_classes => false on unserialize(), allow_url_fopen disabled in Apache runtime php.ini, admin pattern edits restricted to .txt files (excluding standard/version.txt), and logout cookies include SameSite=Lax
+ - Security: upgraded Debian OpenSSL runtime packages (libssl3t64, openssl, openssl-provider-legacy) to pick up 3.5.10-1~deb13u1 (CVE-2026-107494, CVE-2026-124709)
+ - Bug fix: reset ContentExtractor and MIME metadata per feed item, snapshot page-1 metadata across multipage fetches, fix SiteConfig cache-key collision between custom/ and standard/, guard malformed ftr_admin_credentials, preserve HtmlToText list markers, send Cache-Control headers on disk cache hits, fix remove_url_cruft(), make_absolute_attr(), live DOMNodeList removal, array query parameter errors, JSON UTF-8 handling, extract.php xss=0 handling, and proxy CONNECT header stripping
+ - Performance: single rolling cURL window (fixing window_size=1 and curl_multi_select busy-spin), gzip request advertising, per-request DNS resolution cache, immutable-rootfs OPcache tuning, prefork MaxRequestWorkers aligned with container caps, Zend_Cache file locking and level-1 directory sharding, and cross-compiled tidy extension inside php-build
+ - Tests: RepoConventionsTest enforces repository and build conventions mechanically; suite expanded to 349 PHPUnit tests and 39 container smoke checks
+
 3.8.5-hardened (2026-12-02)
  - PHP 8.6: the image runs PHP 8.6.0 (was 8.4.28) on the php:8.6-apache base image. PHP 8.6 is under the BSD 3-Clause licence. The base image no longer builds mbstring, which this application needs, so this image's PHP build adds it. PHP is thread-safe (ZTS), as in the base image, and OPcache is part of the PHP binary
  - Bug fix: PHP 8.5 and 8.6 deprecations: SimplePie's IRI class used null as an array offset (it raised a deprecation for every feed or link without a scheme), and the container health check and an unused fallback in Humble HTTP Agent read the deprecated $http_response_header variable
