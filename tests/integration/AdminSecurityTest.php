@@ -174,6 +174,28 @@ final class AdminSecurityTest extends TestCase
             $sessId
         );
         $this->assertFileDoesNotExist($customFile, 'POST delete with valid CSRF token must delete custom site_config');
+
+        // POST delete must refuse non-.txt files (such as index.php) and standard/version.txt even with valid CSRF.
+        $customIndex = $this->staged . '/site_config/custom/index.php';
+        $this->assertFileExists($customIndex);
+        $this->runAdmin(
+            'edit-pattern.php',
+            'POST',
+            array(),
+            array('delete' => 'index.php', 'delete_dir' => 'custom', 'csrf_token' => $token),
+            $sessId
+        );
+        $this->assertFileExists($customIndex, 'POST delete must not delete non-.txt files like index.php');
+
+        $versionTxt = $this->staged . '/site_config/standard/version.txt';
+        $this->runAdmin(
+            'edit-pattern.php',
+            'POST',
+            array(),
+            array('delete' => 'version.txt', 'delete_dir' => 'standard', 'csrf_token' => $token),
+            $sessId
+        );
+        $this->assertFileExists($versionTxt, 'POST delete must not delete standard/version.txt');
     }
 
     public function testLoginRequiresCsrfTokenAndLogoutRequiresPostWithCsrfToken(): void

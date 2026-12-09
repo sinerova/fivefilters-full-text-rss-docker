@@ -188,6 +188,55 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertFalse($proxied->validateUrl('file:///etc/passwd'));
     }
 
+    public function testUppercaseSchemeAndWindowSizeOneAndGzipFeaturesWork(): void
+    {
+        $agent = self::agent();
+        $this->assertNotFalse($agent->validateUrl('HTTP://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html'));
+
+        // Outbound requests advertise gzip encoding.
+        $ae = $agent->get(self::base() . '/echo-accept-encoding.html');
+        $this->assertIsArray($ae);
+        $this->assertStringContainsString('AE=gzip', (string)$ae['body']);
+
+        // Meta-refresh inside a gzipped HTML body is followed.
+        $meta = self::agent()->get(self::base() . '/gzip-meta-refresh.html');
+        $this->assertIsArray($meta);
+        $this->assertStringContainsString('Fixture Article', (string)$meta['body']);
+
+        // Empty body with Content-Encoding: gzip (e.g. HEAD on header-only type) does not falsely fail.
+        $headAgent = self::agent();
+        $headAgent->headerOnlyTypes = array('application/pdf');
+        $pdf = $headAgent->get(self::base() . '/gzip-empty.pdf');
+        $this->assertIsArray($pdf);
+        $this->assertSame(200, $pdf['status_code']);
+
+        // Rolling window with max_parallel_requests=1 handles multiple URLs without RollingCurlException.
+        $seqAgent = new HumbleHttpAgent(array('timeout' => 5, 'max_parallel_requests' => 1), HumbleHttpAgent::METHOD_CURL_MULTI);
+        $u1 = self::base() . '/article.html';
+        $u2 = self::base() . '/nasty.html';
+        $seqAgent->fetchAll(array($u1, $u2));
+        $this->assertSame(200, $seqAgent->get($u1)['status_code']);
+        $this->assertSame(200, $seqAgent->get($u2)['status_code']);
+    }
+
+    public function testProxyConnectHeadersAreStrippedInHandleCurlResponse(): void
+    {
+        $agent = self::agent();
+        $rawHeaders = "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: a=1\r\n\r\n";
+        $body = '<html><body>ok</body></html>';
+        $req = new RollingCurlRequest('https://example.com/p');
+        $agent->handleCurlResponse(
+            $rawHeaders . $body,
+            array('header_size' => strlen($rawHeaders), 'http_code' => 200, 'url' => 'https://example.com/p', 'curl_errno' => 0),
+            $req
+        );
+        $reqs = self::requestsOf($agent);
+        $headers = $reqs['https://example.com/p']['headers'];
+        $this->assertStringStartsWith('HTTP/1.1 200 OK', $headers);
+        $this->assertStringNotContainsString('Connection established', $headers);
+        $this->assertSame(array('a=1'), CookieJar::extractCookies($headers));
+    }
+
     /** Access the agent's per-URL request map for assertions. */
     private static function requestsOf(HumbleHttpAgent $agent): array
     {

@@ -567,8 +567,13 @@ if (basename(__FILE__) == 'config.php') {
 		if (($_env = getenv($_key)) !== false) {
 			if (is_array($_val)) {
 				if ($_key === 'ftr_admin_credentials') {
-					$_val = array_combine(array('username', 'password'), array_map('trim', explode(':', $_env, 2)));
-					if ($_val === false) $_val = array('username'=>'admin', 'password'=>'');
+					$_parts = explode(':', $_env, 2);
+					if (count($_parts) === 2) {
+						$_val = array('username' => trim($_parts[0]), 'password' => trim($_parts[1]));
+					} else {
+						$_val = array('username' => 'admin', 'password' => '');
+					}
+					unset($_parts);
 				} elseif (in_array($_key, array('ftr_allowed_hosts', 'ftr_allowed_urls', 'ftr_blocked_urls'), true)) {
 					// comma-separated list, e.g. ftr_allowed_hosts: example.com,example.org
 					$_val = array_values(array_filter(array_map('trim', explode(',', $_env)), 'strlen'));

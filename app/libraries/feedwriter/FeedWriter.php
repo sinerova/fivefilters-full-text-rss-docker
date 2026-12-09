@@ -122,7 +122,7 @@ class FeedWriter
             header('Content-type: ' . ($this->format === JSON ? 'application/json' : 'application/javascript') . '; charset=UTF-8');
             header('X-content-type-options: nosniff');
             $doc = $this->jsonDocument();
-            echo json_encode($this->simpleJson ? $this->simpleDocument($doc) : $doc);
+            echo json_encode($this->simpleJson ? $this->simpleDocument($doc) : $doc, JSON_INVALID_UTF8_SUBSTITUTE);
             return;
         }
         header('Content-type: text/xml; charset=UTF-8');

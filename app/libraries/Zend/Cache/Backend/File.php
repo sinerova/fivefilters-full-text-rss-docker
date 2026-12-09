@@ -18,6 +18,9 @@
  * @copyright  Copyright (c) 2005-2015 Zend Technologies USA Inc. (http://www.zend.com)
  * @license    http://framework.zend.com/license/new-bsd     New BSD License
  * @version    $Id$
+ *
+ * Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
+ * 2026-12-08: restrict metadata unserialize() with allowed_classes => false.
  */
 
 /**
@@ -571,7 +574,7 @@ class Zend_Cache_Backend_File extends Zend_Cache_Backend implements Zend_Cache_B
         if (!$result) {
             return false;
         }
-        $tmp = @unserialize($result);
+        $tmp = @unserialize($result, array('allowed_classes' => false));
         return $tmp;
     }
 

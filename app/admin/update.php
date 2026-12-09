@@ -39,7 +39,6 @@ require_once('../config.php');
 require_once('session_csrf.php');
 require_once('../libraries/humble-http-agent/HumbleHttpAgent.php');
 require_once('../libraries/humble-http-agent/CookieJar.php');
-require_once 'template.php';
 
 //////////////////////////////////
 // Username and password must be available
@@ -80,9 +79,10 @@ $version = @file_get_contents('../site_config/standard/version.txt');
 /////////////////////////////////
 // Check for update key
 /////////////////////////////////
-if (!isset($_REQUEST['key']) || trim($_REQUEST['key']) == '') {
+if (!isset($_REQUEST['key']) || !is_string($_REQUEST['key']) || trim($_REQUEST['key']) == '') {
 
 	require_once 'require_login.php';
+	require_once 'template.php';
 	tpl_header('Update site patterns');
 
 	if ($_SERVER['REQUEST_METHOD'] == 'POST') {
@@ -147,12 +147,12 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST') 
 	ftr_start_session($options);
 	ftr_require_csrf();
 }
-tpl_header('Update site patterns');
-if (!hash_equals($admin_hash, (string)$_REQUEST['key'])) {
+if (!hash_equals($admin_hash, $_REQUEST['key'])) {
 	http_response_code(403);
-	println("Sorry, invalid key supplied.");
-	exit;
+	die("Sorry, invalid key supplied.");
 }
+require_once 'template.php';
+tpl_header('Update site patterns');
 
 //////////////////////////////////
 // Check for updates
@@ -208,7 +208,7 @@ if (!is_array($latest_remote_response)) {
 //$headers = implode("\n", $http_response_header);
 $headers = $latest_remote_response['headers'];
 //var_dump($headers); exit;
-if ((strpos($headers, 'HTTP/1.0 200') === false) && (strpos($headers, 'HTTP/1.1 200') === false)) {
+if ((int)($latest_remote_response['status_code'] ?? 0) !== 200 && !preg_match('!^HTTP/(?:1\.[01]|2(?:\.0)?)\s+200\b!m', $headers)) {
 	println("Sorry, something went wrong. Please contact us if the problem persists.");
 	exit;
 }

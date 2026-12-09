@@ -47,6 +47,7 @@ class HumbleHttpAgent
 	protected $minimiseMemoryUse = false; //TODO
 	protected $method;
 	protected $cookieJar = array();
+	protected $hostIpCache = array();
 	public $debug = false;
 	public $debugVerbose = false;
 	public $rewriteHashbangFragment = true; // see http://code.google.com/web/ajaxcrawling/docs/specification.html
@@ -144,14 +145,14 @@ class HumbleHttpAgent
 			echo '* ',$msg;
 			if ($this->debugVerbose) echo ' - mem used: ',$mem," (peak: $memPeak)";
 			echo "\n";
-			ob_flush();
+			if (ob_get_level() > 0) ob_flush();
 			flush();
 		}
 	}
 	
 	protected function getUserAgent($url, $asArray=false) {
 		$host = @parse_url($url, PHP_URL_HOST);
-		if (strtolower(substr($host, 0, 4)) == 'www.') {
+		if (is_string($host) && strtolower(substr($host, 0, 4)) == 'www.') {
 			$host = substr($host, 4);
 		}
 		if ($host) {
@@ -305,7 +306,7 @@ class HumbleHttpAgent
 				} else {
 					$puny = idn_to_ascii($host);
 				}
-				if ($host != $puny) {
+				if ($puny !== false && $host != $puny) {
 					$pos = strpos($url, $host);
 					if ($pos !== false) {
 						$url = substr_replace($url, $puny, $pos, strlen($host));
@@ -346,9 +347,9 @@ class HumbleHttpAgent
 		if ($test === false) {
 			$test = filter_var(strtr($url, '-', '_'), FILTER_VALIDATE_URL);
 		}
-		if ($test !== false && $test !== null && preg_match('!^https?://!', $url)) {
+		if ($test !== false && $test !== null && preg_match('!^https?://!i', $url)) {
 			// SSRF guard: every outbound request (including each redirect hop) must target a public address
-			if (SafeHttpUrl::resolve($url) === false) {
+			if (SafeHttpUrl::resolve($url, $this->hostIpCache) === false) {
 				$this->debug('Blocked URL (scheme, port, or non-public address): '.$url);
 				return false;
 			}
@@ -376,483 +377,163 @@ class HumbleHttpAgent
 	public function fetchAllOnce(array $urls, $isRedirect=false) {
 		if (!$isRedirect) $urls = array_unique($urls);
 		if (empty($urls)) return;
-		
-		if ($this->method == self::METHOD_REQUEST_POOL) {
-			throw new \LogicException('METHOD_REQUEST_POOL is disabled; only METHOD_CURL_MULTI is supported.');
+
+		if ($this->method !== self::METHOD_CURL_MULTI) {
+			throw new \LogicException('Only METHOD_CURL_MULTI is supported.');
 		}
-		if (false) {
-			try {
-				while (count($urls) > 0) {
-					$this->debug('Processing set of '.min($this->maxParallelRequests, count($urls)));
-					$subset = array_splice($urls, 0, $this->maxParallelRequests);
-					//$pool = new HttpRequestPool();
-					$pool = new http\Client;
-					$pool->setOptions($this->requestOptions);
-					foreach ($subset as $orig => $url) {
-						if (!$isRedirect) $orig = $url;
-						unset($this->redirectQueue[$orig]);
-						$this->debug("...$url");
-						if (!$isRedirect && isset($this->requests[$url])) {
-							$this->debug("......in memory");
-						/*
-						} elseif ($this->isCached($url)) {
-							$this->debug("......is cached");
-							if (!$this->minimiseMemoryUse) {
-								$this->requests[$url] = $this->getCached($url);
-							}
-						*/
-						} else {
-							$this->debug("......adding to pool");
-							$req_url = $this->rewriteUrls($url);
-							$req_url = $this->convertIdn($req_url);
-							$req_url = ($this->rewriteHashbangFragment) ? $this->rewriteHashbangFragment($req_url) : $req_url;
-							$req_url = $this->removeFragment($req_url);
-							if (!empty($this->headerOnlyTypes) && !isset($this->requests[$orig]['wrongGuess']) && $this->possibleUnsupportedType($req_url)) {
-								$_meth = "HEAD";
-							} else {
-								$_meth = "GET";
-								unset($this->requests[$orig]['wrongGuess']);
-							}
-							//$httpRequest = new HttpRequest($req_url, $_meth, $this->requestOptions);
-							$httpRequest = new http\Client\Request($_meth, $req_url);
-							$httpRequest->setOptions($this->requestOptions);
 
-							// check site config for additional http headers
-							$scHeaders = array();
-							if (isset($this->siteConfigBuilder)) {
-								$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
-							}
+		$this->debug('Starting parallel fetch (curl_multi_*, rolling window '.$this->maxParallelRequests.' for '.count($urls).' URLs)');
+		$pool = new RollingCurl(array($this, 'handleCurlResponse'));
+		$pool->window_size = $this->maxParallelRequests;
+		$dispatched = array();
 
-							// send cookies, if we have any
-							$_cookies = null;
-							if (isset($scHeaders['cookie'])) {
-								$_cookies = $scHeaders['cookie'];
-							} else { 
-								//$_cookies = $this->cookieJar->getMatchingCookies($req_url);
-								$_cookies = $this->getCookies($orig, $req_url);
-							}
-							if ($_cookies) {
-								$this->debug("......sending cookies: $_cookies");
-								$httpRequest->addHeaders(array('Cookie' => $_cookies));
-							}
-
-							// send user agent
-							$_ua = null;
-							if (isset($scHeaders['user-agent'])) {
-								$_ua = $scHeaders['user-agent'];
-							} else {
-								$_ua = $this->getUserAgent($req_url, true);
-								$_ua = $_ua['User-Agent'];
-							}
-							if ($_ua) {
-								$this->debug("......user-agent set to: $_ua");
-								$httpRequest->addHeaders(array('User-Agent' => $_ua));
-							}
-
-							// add referer for picky sites
-							$_referer = null;
-							if (isset($scHeaders['referer'])) {
-								$_referer = $scHeaders['referer'];
-							} else {
-								$_referer = $this->referer;
-							}
-							if ($_referer) {
-								$this->debug("......referer set to: $_referer");
-								$httpRequest->addheaders(array('Referer'=>$_referer));
-							}
-
-							$this->requests[$orig] = array('headers'=>null, 'body'=>null, 'httpRequest'=>$httpRequest);
-							$this->requests[$orig]['original_url'] = $orig;
-							$pool->enqueue($httpRequest);
-						}
-					}
-					// did we get anything into the pool?
-					if (count($pool) > 0) {
-						$this->debug('Sending request...');
-						try {
-							$pool->send();
-						} catch (http\Exception $e) {
-							// do nothing
-						}
-						$this->debug('Received responses');
-						foreach($subset as $orig => $url) {
-							if (!$isRedirect) $orig = $url;
-							$request = $this->requests[$orig]['httpRequest'];
-							$response = $pool->getResponse($request);
-							//$this->requests[$orig]['headers'] = $this->headersToString($request->getResponseHeader());
-							// getResponseHeader() doesn't return status line, so, for consistency...
-							//$headers = $response->toString();
-							$this->requests[$orig]['headers'] = $response->getInfo()."\n".$this->headersToString($response->getHeaders(), true);
-							// v1 HTTP extension code
-							//$this->requests[$orig]['headers'] = substr($request->getRawResponseMessage(), 0, $request->getResponseInfo('header_size'));
-							// check content type
-							// TODO: use getResponseHeader('content-type') or getResponseInfo()
-							if ($this->headerOnlyType($this->requests[$orig]['headers'])) {
-								$this->requests[$orig]['body'] = '';
-								$_header_only_type = true;
-								$this->debug('Header only type returned');
-							} else {
-								$this->requests[$orig]['body'] = $response->getBody()->toString();
-								//var_dump($this->requests[$orig]['body']);exit;
-								// v1 HTTP ext. code
-								//$this->requests[$orig]['body'] = $request->getResponseBody();
-								$_header_only_type = false;
-							}
-							$this->requests[$orig]['effective_url'] = $response->getTransferInfo('effective_url');
-							$this->requests[$orig]['status_code'] = $status_code = $response->getResponseCode();
-							// v1 HTTP ext. code
-							//$this->requests[$orig]['effective_url'] = $request->getResponseInfo('effective_url');
-							//$this->requests[$orig]['status_code'] = $status_code = $request->getResponseCode();
-							// is redirect?
-							if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && $response->getHeader('location')) {
-							// v1 HTTP ext. code
-							//if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && $request->getResponseHeader('location')) {
-								$redirectURL = $response->getHeader('location');
-								if (!preg_match('!^https?://!i', $redirectURL)) {
-									$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $url);
-								}
-								if ($this->validateURL($redirectURL)) {
-									$this->debug('Redirect detected. Valid URL: '.$redirectURL);
-									// store any cookies
-									//$cookies = $request->getResponseHeader('set-cookie');
-									//if ($cookies && !is_array($cookies)) $cookies = array($cookies);
-									//if ($cookies) $this->cookieJar->storeCookies($url, $cookies);
-									$this->storeCookies($orig, $url);
-									$this->redirectQueue[$orig] = $redirectURL;
-								} else {
-									$this->debug('Redirect detected. Invalid URL: '.$redirectURL);
-								}
-							} elseif (!$_header_only_type && $request->getRequestMethod() == "HEAD") {
-								// the response content-type did not match our 'header only' types, 
-								// but we'd issues a HEAD request because we assumed it would. So
-								// let's queue a proper GET request for this item...
-								$this->debug('Wrong guess at content-type, queing GET request');
-								$this->requests[$orig]['wrongGuess'] = true;
-								$this->redirectQueue[$orig] = $this->requests[$orig]['effective_url'];
-							} elseif (strpos($this->requests[$orig]['effective_url'], '_escaped_fragment_') === false) {
-								// check for <meta name='fragment' content='!'/>
-								// for AJAX sites, e.g. Blogger with its dynamic views templates.
-								// Based on Google's spec: https://developers.google.com/webmasters/ajax-crawling/docs/specification
-								if (isset($this->requests[$orig]['body'])) {
-									$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($this->requests[$orig]['body'], 0, 150000));
-									if ($redirectURL) {
-										$this->redirectQueue[$orig] = $redirectURL;
-									}
-								}
-							}
-							//die($url.' -multi- '.$request->getResponseInfo('effective_url'));
-							$pool->dequeue($request);
-							unset($this->requests[$orig]['httpRequest'], $request);
-							/*
-							if ($this->minimiseMemoryUse) {
-								if ($this->cache($url)) {
-									unset($this->requests[$url]);
-								}
-							}
-							*/
-						}
-					}
-				}
-			} catch (http\Exception $e) {
-				$this->debug($e);
-				return false;
+		foreach ($urls as $orig => $url) {
+			if (!$isRedirect) $orig = $url;
+			unset($this->redirectQueue[$orig]);
+			$this->debug("...$url");
+			if (!$isRedirect && isset($this->requests[$url])) {
+				$this->debug("......in memory");
+				continue;
 			}
-		}
-		
-		//////////////////////////////////////////////////////////
-		// parallel (curl_multi_*)
-		elseif ($this->method == self::METHOD_CURL_MULTI) {
-			$this->debug('Starting parallel fetch (curl_multi_*)');
-			while (count($urls) > 0) {
-				$this->debug('Processing set of '.min($this->maxParallelRequests, count($urls)));
-				$subset = array_splice($urls, 0, $this->maxParallelRequests);
-				$pool = new RollingCurl(array($this, 'handleCurlResponse'));
-				$pool->window_size = count($subset);		
-				
-				foreach ($subset as $orig => $url) {
-					if (!$isRedirect) $orig = $url;
-					unset($this->redirectQueue[$orig]);
-					$this->debug("...$url");
-					if (!$isRedirect && isset($this->requests[$url])) {
-						$this->debug("......in memory");
-					/*
-					} elseif ($this->isCached($url)) {
-						$this->debug("......is cached");
-						if (!$this->minimiseMemoryUse) {
-							$this->requests[$url] = $this->getCached($url);
-						}
-					*/
-					} else {
-						$this->debug("......adding to pool");
-						$req_url = $this->rewriteUrls($url);
-						$req_url = $this->convertIdn($req_url);
-						$req_url = ($this->rewriteHashbangFragment) ? $this->rewriteHashbangFragment($req_url) : $req_url;
-						$req_url = $this->removeFragment($req_url);
-						if (!empty($this->headerOnlyTypes) && !isset($this->requests[$orig]['wrongGuess']) && $this->possibleUnsupportedType($req_url)) {
-							$_meth = 'HEAD';
-						} else {
-							$_meth = 'GET';
-							unset($this->requests[$orig]['wrongGuess']);
-						}
-						$headers = array();
-
-						// check site config for additional http headers
-						$scHeaders = array();
-						if (isset($this->siteConfigBuilder)) {
-							$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
-						}
-
-						// send cookies, if we have any
-						$_cookies = null;
-						if (isset($scHeaders['cookie'])) {
-							$_cookies = $scHeaders['cookie'];
-						} else { 
-							//$_cookies = $this->cookieJar->getMatchingCookies($req_url);
-							$_cookies = $this->getCookies($orig, $req_url);
-						}
-						if ($_cookies) {
-							$this->debug("......sending cookies: $_cookies");
-							$headers[] = 'Cookie: '.$_cookies;
-						}
-
-						// send user agent
-						$_ua = null;
-						if (isset($scHeaders['user-agent'])) {
-							$_ua = $scHeaders['user-agent'];
-						} else {
-							$_ua = $this->getUserAgent($req_url, true);
-							$_ua = $_ua['User-Agent'];
-						}
-						if ($_ua) {
-							$this->debug("......user-agent set to: $_ua");
-							$headers[] = 'User-Agent: '.$_ua;
-						}
-
-						// add referer for picky sites
-						$_referer = null;
-						if (isset($scHeaders['referer'])) {
-							$_referer = $scHeaders['referer'];
-						} else {
-							$_referer = $this->referer;
-						}
-						if ($_referer) {
-							$this->debug("......referer set to: $_referer");						
-							$headers[] = 'Referer: '.$_referer;
-						}
-
-						$target = SafeHttpUrl::resolve($req_url);
-						if ($target === false) {
-							$this->debug('Blocked request at connect time: '.$req_url);
-							continue;
-						}
-						$reqCurlOptions = $this->curlOptions;
-						// Pin the connection to all validated addresses (defeats DNS rebinding, keeps dual-stack fallback).
-						$reqCurlOptions[CURLOPT_RESOLVE] = array(SafeHttpUrl::formatResolveEntry($target));
-						$httpRequest = new RollingCurlRequest($req_url, $_meth, null, $headers, $reqCurlOptions);
-						$httpRequest->set_original_url($orig);
-						$this->requests[$orig] = array('headers'=>null, 'body'=>null, 'httpRequest'=>$httpRequest);
-						$this->requests[$orig]['original_url'] = $orig; // TODO: is this needed anymore?
-						$pool->add($httpRequest);
-					}
-				}
-				// did we get anything into the pool?
-				if (count($pool) > 0) {
-					$this->debug('Sending request...');
-					$pool->execute(); // this will call handleCurlResponse() and populate $this->requests[$orig]
-					$this->debug('Received responses');
-					foreach($subset as $orig => $url) {
-						if (!$isRedirect) $orig = $url;
-						if (!isset($this->requests[$orig]['status_code'])) continue;
-						// $this->requests[$orig]['headers']
-						// $this->requests[$orig]['body']
-						// $this->requests[$orig]['effective_url']
-						// check content type
-						if ($this->headerOnlyType($this->requests[$orig]['headers'])) {
-							$this->requests[$orig]['body'] = '';
-							$_header_only_type = true;
-							$this->debug('Header only type returned');
-						} else {
-							$_header_only_type = false;
-						}
-						$status_code = $this->requests[$orig]['status_code'];
-						if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && isset($this->requests[$orig]['location'])) {
-							$redirectURL = $this->requests[$orig]['location'];
-							if (!preg_match('!^https?://!i', $redirectURL)) {
-								$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $url);
-							}
-							if ($this->validateURL($redirectURL)) {
-								$this->debug('Redirect detected. Valid URL: '.$redirectURL);
-								// store any cookies
-								//$cookies = $this->cookieJar->extractCookies($this->requests[$orig]['headers']);
-								//if (!empty($cookies)) $this->cookieJar->storeCookies($url, $cookies);
-								$this->storeCookies($orig, $url);
-								$this->redirectQueue[$orig] = $redirectURL;
-							} else {
-								$this->debug('Redirect detected. Invalid URL: '.$redirectURL);
-							}
-						} elseif (!$_header_only_type && $this->requests[$orig]['method'] == 'HEAD') {
-							// the response content-type did not match our 'header only' types, 
-							// but we'd issues a HEAD request because we assumed it would. So
-							// let's queue a proper GET request for this item...
-							$this->debug('Wrong guess at content-type, queing GET request');
-							$this->requests[$orig]['wrongGuess'] = true;
-							$this->redirectQueue[$orig] = $this->requests[$orig]['effective_url'];
-						} elseif (strpos($this->requests[$orig]['effective_url'], '_escaped_fragment_') === false) {
-							// check for <meta name='fragment' content='!'/>
-							// for AJAX sites, e.g. Blogger with its dynamic views templates.
-							// Based on Google's spec: https://developers.google.com/webmasters/ajax-crawling/docs/specification
-							if (isset($this->requests[$orig]['body'])) {
-								$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($this->requests[$orig]['body'], 0, 150000));
-								if ($redirectURL && $this->validateUrl($redirectURL)) {
-									$this->redirectQueue[$orig] = $redirectURL;
-								}
-							}
-						}
-						// die($url.' -multi- '.$request->getResponseInfo('effective_url'));
-						unset($this->requests[$orig]['httpRequest'], $this->requests[$orig]['method']);
-					}
-				}
+			$this->debug("......adding to pool");
+			$req_url = $this->rewriteUrls($url);
+			$req_url = $this->convertIdn($req_url);
+			$req_url = ($this->rewriteHashbangFragment) ? $this->rewriteHashbangFragment($req_url) : $req_url;
+			$req_url = $this->removeFragment($req_url);
+			if (!empty($this->headerOnlyTypes) && !isset($this->requests[$orig]['wrongGuess']) && $this->possibleUnsupportedType($req_url)) {
+				$_meth = 'HEAD';
+			} else {
+				$_meth = 'GET';
+				unset($this->requests[$orig]['wrongGuess']);
 			}
+			$headers = array();
+
+			// check site config for additional http headers
+			$scHeaders = array();
+			if (isset($this->siteConfigBuilder)) {
+				$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
+			}
+
+			// send cookies, if we have any
+			$_cookies = null;
+			if (isset($scHeaders['cookie'])) {
+				$_cookies = $scHeaders['cookie'];
+			} else {
+				$_cookies = $this->getCookies($orig, $req_url);
+			}
+			if ($_cookies) {
+				$this->debug("......sending cookies: $_cookies");
+				$headers[] = 'Cookie: '.$_cookies;
+			}
+
+			// send user agent
+			$_ua = null;
+			if (isset($scHeaders['user-agent'])) {
+				$_ua = $scHeaders['user-agent'];
+			} else {
+				$_ua = $this->getUserAgent($req_url, true);
+				$_ua = $_ua['User-Agent'];
+			}
+			if ($_ua) {
+				$this->debug("......user-agent set to: $_ua");
+				$headers[] = 'User-Agent: '.$_ua;
+			}
+
+			// add referer for picky sites
+			$_referer = null;
+			if (isset($scHeaders['referer'])) {
+				$_referer = $scHeaders['referer'];
+			} else {
+				$_referer = $this->referer;
+			}
+			if ($_referer) {
+				$this->debug("......referer set to: $_referer");
+				$headers[] = 'Referer: '.$_referer;
+			}
+
+			// Request gzip compression over the wire (decompressed with strict size cap in get()/meta check).
+			if (isset($scHeaders['accept-encoding'])) {
+				if ($scHeaders['accept-encoding'] !== '') {
+					$headers[] = 'Accept-Encoding: '.$scHeaders['accept-encoding'];
+				}
+			} else {
+				$headers[] = 'Accept-Encoding: gzip';
+			}
+
+			$target = SafeHttpUrl::resolve($req_url, $this->hostIpCache);
+			if ($target === false) {
+				$this->debug('Blocked request at connect time: '.$req_url);
+				continue;
+			}
+			$reqCurlOptions = $this->curlOptions;
+			// Pin the connection to all validated addresses (defeats DNS rebinding, keeps dual-stack fallback).
+			$reqCurlOptions[CURLOPT_RESOLVE] = array(SafeHttpUrl::formatResolveEntry($target));
+			$httpRequest = new RollingCurlRequest($req_url, $_meth, null, $headers, $reqCurlOptions);
+			$httpRequest->set_original_url($orig);
+			$this->requests[$orig] = array('headers'=>null, 'body'=>null, 'httpRequest'=>$httpRequest);
+			$this->requests[$orig]['original_url'] = $orig;
+			$pool->add($httpRequest);
+			$dispatched[$orig] = $url;
 		}
 
-		//////////////////////////////////////////////////////
-		// sequential (file_get_contents) — disabled (cannot pin IPs)
-		else {
-			throw new \LogicException('METHOD_FILE_GET_CONTENTS is disabled; only METHOD_CURL_MULTI is supported.');
-		}
-		if (false) {
-			$this->debug('Starting sequential fetch (file_get_contents)');
-			$this->debug('Processing set of '.count($urls));
-			foreach ($urls as $orig => $url) {
-				if (!$isRedirect) $orig = $url;
-				unset($this->redirectQueue[$orig]);
-				$this->debug("...$url");
-				if (!$isRedirect && isset($this->requests[$url])) {
-					$this->debug("......in memory");
-				/*
-				} elseif ($this->isCached($url)) {
-					$this->debug("......is cached");
-					if (!$this->minimiseMemoryUse) {
-						$this->requests[$url] = $this->getCached($url);
-					}
-				*/
+		// did we get anything into the pool?
+		if (count($pool) > 0) {
+			$this->debug('Sending request...');
+			$pool->execute(); // this will call handleCurlResponse() and populate $this->requests[$orig]
+			$this->debug('Received responses');
+			foreach ($dispatched as $orig => $url) {
+				if (!isset($this->requests[$orig]['status_code'])) continue;
+				if ($this->headerOnlyType($this->requests[$orig]['headers'])) {
+					$this->requests[$orig]['body'] = '';
+					$_header_only_type = true;
+					$this->debug('Header only type returned');
 				} else {
-					$this->debug("Sending request for $url");
-					$this->requests[$orig]['original_url'] = $orig;
-					$req_url = $this->rewriteUrls($url);
-					$req_url = $this->convertIdn($req_url);
-					$req_url = ($this->rewriteHashbangFragment) ? $this->rewriteHashbangFragment($req_url) : $req_url;
-					$req_url = $this->removeFragment($req_url);
-					$httpContext = $this->httpContext;
-
-					// check site config for additional http headers
-					$scHeaders = array();
-					if (isset($this->siteConfigBuilder)) {
-						$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
-					}
-
-					// send cookies, if we have any
-					$_cookies = null;
-					if (isset($scHeaders['cookie'])) {
-						$_cookies = $scHeaders['cookie'];
-					} else { 
-						//$_cookies = $this->cookieJar->getMatchingCookies($req_url);
-						$_cookies = $this->getCookies($orig, $req_url);
-					}
-					if ($_cookies) {
-						$this->debug("......sending cookies: $_cookies");
-						$httpContext['http']['header'] .= 'Cookie: '.$_cookies."\r\n";
-					}
-
-					// send user agent
-					$_ua = null;
-					if (isset($scHeaders['user-agent'])) {
-						$_ua = $scHeaders['user-agent'];
-					} else {
-						$_ua = $this->getUserAgent($req_url, true);
-						$_ua = $_ua['User-Agent'];
-					}
-					if ($_ua) {
-						$this->debug("......user-agent set to: $_ua");
-						$httpContext['http']['header'] .= 'User-Agent: '.$_ua."\r\n";
-					}
-
-					// add referer for picky sites
-					$_referer = null;
-					if (isset($scHeaders['referer'])) {
-						$_referer = $scHeaders['referer'];
-					} else {
-						$_referer = $this->referer;
-					}
-					if ($_referer) {
-						$this->debug("......referer set to: $_referer");
-						$httpContext['http']['header'] .= 'Referer: '.$_referer."\r\n";
-					}
-
-					// Fail closed: file_get_contents cannot pin the resolved IP, so this fallback only
-				// enforces the URL/address policy at request time (cURL is the supported path).
-				if (SafeHttpUrl::resolve($req_url) === false) {
-					$this->debug('Blocked request (file_get_contents path): '.$req_url);
-					continue;
+					$_header_only_type = false;
 				}
-				if (false !== ($html = @file_get_contents($req_url, false, stream_context_create($httpContext)))) {
-						$this->debug('Received response');
-						$responseHeaders = http_get_last_response_headers() ?? array(); // PHP 8.4+; replaces the $http_response_header variable, deprecated in 8.6
-						// get status code
-						if (!isset($responseHeaders[0]) || !preg_match('!^HTTP/\d+\.\d+\s+(\d+)!', trim($responseHeaders[0]), $match)) {
-							$this->debug('Error: no status code found');
-							// TODO: handle error - no status code
-						} else {
-							$this->requests[$orig]['headers'] = $this->headersToString($responseHeaders, false);
-							// check content type
-							if ($this->headerOnlyType($this->requests[$orig]['headers'])) {
-								$this->requests[$orig]['body'] = '';
+				$status_code = $this->requests[$orig]['status_code'];
+				if ((in_array($status_code, array(300, 301, 302, 303, 307)) || ($status_code > 307 && $status_code < 400)) && isset($this->requests[$orig]['location'])) {
+					$redirectURL = $this->requests[$orig]['location'];
+					$base_for_redir = !empty($this->requests[$orig]['effective_url']) ? $this->requests[$orig]['effective_url'] : $url;
+					if (!preg_match('!^https?://!i', $redirectURL)) {
+						$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $base_for_redir);
+					}
+					if ($this->validateURL($redirectURL)) {
+						$this->debug('Redirect detected. Valid URL: '.$redirectURL);
+						$this->storeCookies($orig, $base_for_redir);
+						$this->redirectQueue[$orig] = $redirectURL;
+					} else {
+						$this->debug('Redirect detected. Invalid URL: '.$redirectURL);
+					}
+				} elseif (!$_header_only_type && $this->requests[$orig]['method'] == 'HEAD') {
+					// the response content-type did not match our 'header only' types,
+					// but we'd issued a HEAD request because we assumed it would. So
+					// let's queue a proper GET request for this item...
+					$this->debug('Wrong guess at content-type, queing GET request');
+					$this->requests[$orig]['wrongGuess'] = true;
+					$this->redirectQueue[$orig] = $this->requests[$orig]['effective_url'];
+				} elseif (strpos($this->requests[$orig]['effective_url'], '_escaped_fragment_') === false) {
+					// check for <meta http-equiv="refresh"> and <meta name='fragment' content='!'/>
+					if (isset($this->requests[$orig]['body']) && $this->requests[$orig]['body'] !== '') {
+						$_html_sample = $this->requests[$orig]['body'];
+						if (preg_match('/^Content-Encoding:\s*(?:gzip|x-gzip)\b/im', $this->requests[$orig]['headers'])) {
+							$_decoded = @gzdecode($_html_sample, $this->maxResponseBytes);
+							if ($_decoded === false || strlen($_decoded) > $this->maxResponseBytes) {
+								$_html_sample = '';
 							} else {
-								$this->requests[$orig]['body'] = $html;
+								$_html_sample = $_decoded;
 							}
-							$this->requests[$orig]['effective_url'] = $req_url;
-							$this->requests[$orig]['status_code'] = $status_code = (int)$match[1];
-							unset($match);
-							// handle redirect
-							if (preg_match('/^Location:(.*?)$/mi', $this->requests[$orig]['headers'], $match)) {
-								$this->requests[$orig]['location'] =  trim($match[1]);
-							}
-							if ((in_array($status_code, array(300, 301, 302, 303, 307)) || $status_code > 307 && $status_code < 400) && isset($this->requests[$orig]['location'])) {
-								$redirectURL = $this->requests[$orig]['location'];
-								if (!preg_match('!^https?://!i', $redirectURL)) {
-									$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $url);
-								}
-								if ($this->validateURL($redirectURL)) {
-									$this->debug('Redirect detected. Valid URL: '.$redirectURL);
-									// store any cookies
-									//$cookies = $this->cookieJar->extractCookies($this->requests[$orig]['headers']);
-									//if (!empty($cookies)) $this->cookieJar->storeCookies($url, $cookies);
-									$this->storeCookies($orig, $url);
-									$this->redirectQueue[$orig] = $redirectURL;
-								} else {
-									$this->debug('Redirect detected. Invalid URL: '.$redirectURL);
-								}
-							} elseif (strpos($this->requests[$orig]['effective_url'], '_escaped_fragment_') === false) {
-								// check for <meta name='fragment' content='!'/>
-								// for AJAX sites, e.g. Blogger with its dynamic views templates.
-								// Based on Google's spec: https://developers.google.com/webmasters/ajax-crawling/docs/specification
-								if (isset($this->requests[$orig]['body'])) {
-									$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($this->requests[$orig]['body'], 0, 150000));
-									if ($redirectURL) {
-										$this->redirectQueue[$orig] = $redirectURL;
-									}
-								}
+							unset($_decoded);
+						}
+						if ($_html_sample !== '') {
+							$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($_html_sample, 0, 150000));
+							if ($redirectURL && $this->validateUrl($redirectURL)) {
+								$this->redirectQueue[$orig] = $redirectURL;
 							}
 						}
-					} else {
-						$this->debug('Error retrieving URL');
-						//print_r($req_url);
-						//print_r($http_response_header);
-						//print_r($html);
-						
-						// TODO: handle error - failed to retrieve URL
+						unset($_html_sample);
 					}
 				}
+				unset($this->requests[$orig]['httpRequest'], $this->requests[$orig]['method']);
 			}
 		}
 	}
@@ -872,7 +553,13 @@ class HumbleHttpAgent
 			$this->requests[$orig]['status_code'] = 0;
 			return;
 		}
-		$this->requests[$orig]['headers'] = substr($response, 0, $headerSize);
+		$rawHeaders = substr($response, 0, $headerSize);
+		// Strip proxy tunnel headers (e.g. "HTTP/1.1 200 Connection established") and 1xx interim responses
+		// so downstream header parsers, CookieJar, and SimplePie see only the final response headers.
+		while (preg_match('/^HTTP\/\d(?:\.\d)?\s+(?:1\d\d|200\s+Connection\s+established)\b.*?\r?\n\r?\n(?=HTTP\/)/is', $rawHeaders, $hm)) {
+			$rawHeaders = substr($rawHeaders, strlen($hm[0]));
+		}
+		$this->requests[$orig]['headers'] = $rawHeaders;
 		$this->requests[$orig]['body'] = substr($response, $headerSize);
 		$this->requests[$orig]['method'] = $request->method;
 		$this->requests[$orig]['effective_url'] = $info['url'];
@@ -933,13 +620,15 @@ class HumbleHttpAgent
 			return false;
 		}
 		if ($gzdecode && $response && isset($response['headers']) && preg_match('/^Content-Encoding:\s*(?:gzip|x-gzip)\b/im', $response['headers'])) {
-			$decoded = @gzdecode($response['body'], $maxBytes);
-			if ($decoded === false || strlen($decoded) > $maxBytes) {
-				$this->debug('Failed to gunzip response body or decompressed size exceeded limit');
-				unset($this->requests[$url]);
-				return false;
+			if ($response['body'] !== '') {
+				$decoded = @gzdecode($response['body'], $maxBytes);
+				if ($decoded === false || strlen($decoded) > $maxBytes) {
+					$this->debug('Failed to gunzip response body or decompressed size exceeded limit');
+					unset($this->requests[$url]);
+					return false;
+				}
+				$response['body'] = $decoded;
 			}
-			$response['body'] = $decoded;
 			$response['headers'] = preg_replace('/^Content-Encoding:\s*(?:gzip|x-gzip)[^\r\n]*\r?\n?/im', '', $response['headers']);
 			if (!$remove && isset($this->requests[$url])) {
 				$this->requests[$url] = $response;

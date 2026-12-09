@@ -51,7 +51,7 @@ class CookieJar
 			echo '* ',$msg;
 			if (isset($file, $line)) echo " ($file line $line)";
 			echo ' - mem used: ',$mem," (peak: $memPeak)\n";	
-			ob_flush();
+			if (ob_get_level() > 0) ob_flush();
 			flush();
 		}
 	}	
