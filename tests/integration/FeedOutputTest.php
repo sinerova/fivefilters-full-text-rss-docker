@@ -885,4 +885,25 @@ PHP);
         $hit = self::render($feed);
         $this->assertSame($miss, $hit);
     }
+
+    public function testHtmlSanitizerStripsStylesLinksFormsMetaTemplatesFileSchemesAndBadSrcset(): void
+    {
+        $feed = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/fallback-nasty-feed.xml';
+        $html = self::firstItemHtml(self::render($feed));
+        $this->assertStringContainsString('Safe fallback text', $html);
+        $this->assertStringContainsString('href="mailto:hi@example.com"', $html);
+        $this->assertStringContainsString('srcset="https://ok.example/a-2x.jpg 2x"', $html);
+
+        $this->assertStringNotContainsString('<style', $html);
+        $this->assertStringNotContainsString('display:none', $html);
+        $this->assertStringNotContainsString('<link', $html);
+        $this->assertStringNotContainsString('<form', $html);
+        $this->assertStringNotContainsString('<input', $html);
+        $this->assertStringNotContainsString('<meta', $html);
+        $this->assertStringNotContainsString('<template', $html);
+        $this->assertStringNotContainsString('evil.example/t.png', $html);
+        $this->assertStringNotContainsString('href="file://', $html);
+        $this->assertStringNotContainsString('src="file://', $html);
+        $this->assertStringNotContainsString('javascript:', $html);
+    }
 }

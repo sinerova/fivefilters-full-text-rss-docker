@@ -41,6 +41,5 @@ tpl_header('Admin');
 ?>
 <p>The admin pages are intended to help you manage your copy of Full-Text RSS more easily.</p>
 <ul>
-<li><a href="update.php">Update patterns</a>: an easy way to keep site config files up to date.</li>
 <li><a href="edit-pattern.php">Edit patterns</a>: need to fine-tune extraction for a certain site? Use this tool.</li>
 </ul>

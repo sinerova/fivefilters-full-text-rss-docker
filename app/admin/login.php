@@ -2,6 +2,7 @@
 ini_set("display_errors", 0);
 ini_set("log_errors", 1);
 header("X-Robots-Tag: noindex, nofollow", true);
+header("Content-Security-Policy: default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'", true);
 require_once(dirname(dirname(__FILE__)).'/config.php');
 require_once(dirname(__FILE__).'/session_csrf.php');
 ftr_start_session($options);

@@ -196,6 +196,17 @@ final class AdminSecurityTest extends TestCase
             $sessId
         );
         $this->assertFileExists($versionTxt, 'POST delete must not delete standard/version.txt');
+
+        // POST save must also refuse overwriting standard/version.txt even with valid CSRF.
+        $origVersion = (string)file_get_contents($versionTxt);
+        $this->runAdmin(
+            'edit-pattern.php',
+            'POST',
+            array(),
+            array('save' => 'version', 'save_dir' => 'standard', 'contents' => "pwned\n", 'csrf_token' => $token),
+            $sessId
+        );
+        $this->assertSame($origVersion, (string)file_get_contents($versionTxt), 'POST save must not overwrite standard/version.txt');
     }
 
     public function testLoginRequiresCsrfTokenAndLogoutRequiresPostWithCsrfToken(): void
@@ -315,5 +326,28 @@ final class AdminSecurityTest extends TestCase
         // Also check makefulltextfeed.php uses structured/delimited hashing rather than raw string concatenation.
         $src = (string)file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php');
         $this->assertDoesNotMatchRegularExpression('/md5\s*\(\s*\$max\s*\.\s*\$url/', $src, 'cache key must not concatenate $max.$url without delimiters');
+    }
+
+    public function testUiAndAdminPagesDefineStrictCspWithoutInlineScriptsAndLogoutSetsSameSite(): void
+    {
+        $indexSrc = (string)file_get_contents(FTR_APP_DIR . '/index.php');
+        $loginSrc = (string)file_get_contents(FTR_APP_DIR . '/admin/login.php');
+        $tplSrc = (string)file_get_contents(FTR_APP_DIR . '/admin/template.php');
+        $editSrc = (string)file_get_contents(FTR_APP_DIR . '/admin/edit-pattern.php');
+        $reqLoginSrc = (string)file_get_contents(FTR_APP_DIR . '/admin/require_login.php');
+
+        $this->assertStringContainsString("Content-Security-Policy:", $indexSrc);
+        $this->assertStringContainsString("script-src 'self'", $indexSrc);
+        $this->assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)/i', $indexSrc, 'index.php must not contain inline <script> blocks');
+
+        $this->assertStringContainsString("Content-Security-Policy:", $loginSrc);
+        $this->assertStringContainsString("default-src 'none'", $loginSrc);
+
+        $this->assertStringContainsString("Content-Security-Policy:", $tplSrc);
+        $this->assertStringContainsString("script-src 'self'", $tplSrc);
+        $this->assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)/i', $editSrc, 'admin/edit-pattern.php must not contain inline <script> blocks');
+        $this->assertStringNotContainsString('onsubmit=', $editSrc);
+
+        $this->assertStringContainsString("'samesite'", $reqLoginSrc, 'logout cookie deletion must include SameSite attribute');
     }
 }

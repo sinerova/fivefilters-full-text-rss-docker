@@ -1,4 +1,5 @@
 <?php
+header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'", true);
 require_once(dirname(__FILE__).'/config.php');
 // check for custom index.php (custom_index.php)
 if (!defined('_FF_FTR_INDEX')) {
@@ -19,25 +20,7 @@ if (!defined('_FF_FTR_INDEX')) {
 	<script type="text/javascript" src="js/bootstrap-tooltip.js"></script>
 	<script type="text/javascript" src="js/bootstrap-popover.js"></script>
 	<script type="text/javascript" src="js/bootstrap-tab.js"></script>
-	<script type="text/javascript">
-	var baseUrl = window.location.protocol+'//'+window.location.host+window.location.pathname.replace(/(\/index\.php|\/)$/, '');
-	$(document).ready(function() {
-		// remove http scheme from urls before submitting
-		$('#form').submit(function() {
-			$('#url').val($('#url').val().replace(/^http:\/\//i, ''));
-			$('#url').val($('#url').val().replace(/^https:\/\//i, 'sec://'));
-			return true;
-		});
-		// popovers
-		$('#url').popover({offset: 10, placement: 'left', trigger: 'focus', html: true});
-		$('#key').popover({offset: 10, placement: 'left', trigger: 'focus', html: true});
-		$('#max').popover({offset: 10, placement: 'left', trigger: 'focus', html: true});
-		$('#links').popover({offset: 10, placement: 'left', trigger: 'focus', html: true});
-		$('#exc').popover({offset: 10, placement: 'left', trigger: 'focus', html: true});
-		// tooltips
-		$('a[rel=tooltip]').tooltip();
-	});
-	</script>
+	<script type="text/javascript" src="js/index.js"></script>
 	<style>
 	html, body { background-color: #eee; }
 	body { margin: 0; line-height: 1.4em; font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif; }
@@ -240,7 +223,7 @@ if (!defined('_FF_FTR_INDEX')) {
 	<h3 id="article-extraction">1. Article Extraction</h3>
 	<p>To extract article content from a web page and get a simple JSON response, use the following endpoint:</p>
 	<ul>
-		<li style="font-family: monospace;"><script type="text/javascript">document.write(baseUrl);</script>/extract.php?url=<strong>[url]</strong></li>
+		<li style="font-family: monospace;"><span class="ftr-base-url"></span>/extract.php?url=<strong>[url]</strong></li>
 	</ul>
 	
 	<h3>Request Parameters</h3>
@@ -350,7 +333,7 @@ if (!defined('_FF_FTR_INDEX')) {
 	<h3 id="feed-conversion">2. Feed Conversion</h3>
 	<p>To transform a partial feed to a full-text feed, pass the URL (<a href="http://meyerweb.com/eric/tools/dencoder/">encoded</a>) in the querystring to the following URL:</p>
 	<ul>
-		<li style="font-family: monospace;"><script type="text/javascript">document.write(baseUrl);</script>/makefulltextfeed.php?url=<strong>[url]</strong></li>
+		<li style="font-family: monospace;"><span class="ftr-base-url"></span>/makefulltextfeed.php?url=<strong>[url]</strong></li>
 	</ul>
 	
 	<p>All the parameters in the form at the top of this page can be passed in this way. Examine the URL in the address bar after you click 'Create Feed' to see the values.</p>
@@ -565,9 +548,8 @@ if (!defined('_FF_FTR_INDEX')) {
 	<p>Rather than copying and pasting URLs into this form, you can add the bookmarklet on this page to your browser. Simply drag the link below to your browser's bookmarks toolbar.
 	Then whenever you'd like a full-text feed, click the bookmarklet.</p>
 	<p>Drag this: 
-	<script type="text/javascript">
-	document.write('<a class="btn info" style="cursor: move;" onclick="alert(\'drag to bookmarks toolbar\'); return false;" href="javascript:location.href=\''+baseUrl+'/makefulltextfeed.php?url=\'+encodeURIComponent(document.location.href);">Full-Text RSS</a>');
-	</script>
+	<a id="ftr-bookmarklet" class="btn info" style="cursor: move;" href="#">Full-Text RSS</a>
+	</p>
 	<p>Note: This uses the default options and does not include your access key (if configured).</p>	
 	
 	<h3>Free Software</h3>

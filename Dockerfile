@@ -159,7 +159,7 @@ RUN set -eux; \
     fi; \
     # Pick up Debian security fixes that the pinned base image does not have yet. Only packages that are already\
     # installed are upgraded. Remove a package from this list once the base image carries the fix.\
-    apt-get install -y --no-install-recommends --only-upgrade libzstd1; \
+    apt-get install -y --no-install-recommends --only-upgrade libzstd1 libssl3t64 openssl openssl-provider-legacy; \
     echo "extension=tidy" > /usr/local/etc/php/conf.d/docker-php-ext-tidy.ini; \
     a2dismod -f autoindex status negotiation auth_basic authn_file access_compat || true; \
     a2enmod headers; \

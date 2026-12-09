@@ -46,4 +46,14 @@ final class SrcsetTest extends TestCase
         $out = Srcset::absolutize($in, 'https://example.com/');
         $this->assertSame(Srcset::MAX_CANDIDATES, count(explode(', ', $out)));
     }
+
+    public function testSanitizeKeepsHttpUrlsAndDropsDangerousOrRelativeEntries(): void
+    {
+        $this->assertSame(
+            'https://cdn.example.net/a.jpg 1x, http://cdn.example.net/b.jpg 2x',
+            Srcset::sanitize('javascript:alert(1) 1x, file:///etc/passwd 2x, data:image/png;base64,AA 1x, /rel.jpg 1x, https://cdn.example.net/a.jpg 1x, http://cdn.example.net/b.jpg 2x')
+        );
+        $this->assertSame('', Srcset::sanitize('javascript:alert(1) 1x'));
+        $this->assertSame('', Srcset::sanitize(str_repeat('https://example.com/a.jpg 1x, ', 1000)));
+    }
 }

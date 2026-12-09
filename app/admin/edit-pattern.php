@@ -82,6 +82,10 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 		if (is_valid_hostname(trim($_POST['save']))) {
 			$save = strtolower(trim($_POST['save']));
 			if (@$_POST['save_dir'] == 'standard') {
+				if ($save === 'version') {
+					echo '<p>Cannot overwrite <strong>version.txt</strong> in standard site config.</p>';
+					exit;
+				}
 				$savepath = '../site_config/standard/'.$save.'.txt';
 			} else {
 				$savepath = '../site_config/custom/'.$save.'.txt';
@@ -161,21 +165,6 @@ if (!isset($_REQUEST['url']) || !is_string($_REQUEST['url']) || trim($_REQUEST['
 		echo '<li><a href="edit-pattern.php?url='.urlencode($file).'">'.htmlspecialchars($file).'</a></li>';
 	}
 	echo '</ul>';
-	// adapted from http://stackoverflow.com/a/11022738/407938 ...
-	?>
-	<script>
-	$('input#search').bind('keyup',function(){
-		var inputString = $(this).val();
-		var items = $('ul#list li');
-		items.hide();
-		items.each(function(){
-			var item = $(this).text().toString();
-			if (item.indexOf(inputString)>=0)
-				$(this).show();
-		});
-	});
-	</script>
-	<?php
 	exit;
 }
 
@@ -270,7 +259,7 @@ echo '</form>';
 if (!empty($matched)) {
 	echo '<hr /><h3>Delete file?</h3>';
 	echo '<p>Delete <strong>'.htmlspecialchars($file_location).'</strong></p>';
-	echo '<form method="POST" action="edit-pattern.php" onsubmit="return confirm(\'Are you sure?\');">';
+	echo '<form method="POST" action="edit-pattern.php" class="ftr-delete-form">';
 	echo ftr_csrf_field();
 	echo '<input type="hidden" name="delete" value="'.htmlspecialchars(basename($file_location)).'" />';
 	echo '<input type="hidden" name="delete_dir" value="'.(strpos($file_location, '/standard/') ? 'standard' : 'custom').'" />';
@@ -314,10 +303,3 @@ if (!empty($related)) {
 	echo '</ul>';
 }
 ?>
-<script>
-var editor = CodeMirror.fromTextArea(document.getElementById("config"), {
-	lineNumbers: true,
-	theme: 'default',
-	lineWrapping: true
-});
-</script>
