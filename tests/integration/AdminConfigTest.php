@@ -87,4 +87,36 @@ final class AdminConfigTest extends TestCase
         $opts = self::loadOptions(null);
         $this->assertFalse($opts['user_submitted_config']);
     }
+
+    public function testMalformedFtrAdminCredentialsWithoutColonFailsClosed(): void
+    {
+        $dir = self::stagedAppDir();
+        $script = tempnam(sys_get_temp_dir(), 'ftrcfg');
+        file_put_contents($script, '<?php '
+            . 'require ' . var_export($dir . '/config.php', true) . '; '
+            . 'echo json_encode($options->admin_credentials);');
+        $env = array(
+            'PATH' => getenv('PATH'),
+            'SystemRoot' => getenv('SystemRoot'),
+            'ftr_admin_credentials' => 'nocolonpassword',
+        );
+        $proc = proc_open(
+            escapeshellarg(PHP_BINARY) . ' -d display_errors=0 ' . escapeshellarg($script),
+            array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+            $pipes,
+            null,
+            $env
+        );
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        unlink($script);
+        self::removeDir($dir);
+
+        $this->assertSame(0, $code, 'malformed ftr_admin_credentials must not throw ValueError: ' . $err);
+        $decoded = json_decode($out, true);
+        $this->assertSame(array('username' => 'admin', 'password' => ''), $decoded);
+    }
 }

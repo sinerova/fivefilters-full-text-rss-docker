@@ -175,4 +175,28 @@ final class SafeHttpUrlTest extends TestCase
             $this->assertStringContainsString('METHOD_CURL_MULTI', $e->getMessage());
         }
     }
+
+    public function testHostCacheDeduplicatesDnsLookupsWhileEnforcingUrlValidation(): void
+    {
+        $lookups = 0;
+        SafeHttpUrl::$dnsResolver = function (string $host) use (&$lookups): array {
+            $lookups++;
+            return $host === 'cached.example' ? array('93.184.216.34') : array('10.0.0.5');
+        };
+        $cache = array();
+        for ($i = 0; $i < 5; $i++) {
+            $t = SafeHttpUrl::resolve("https://cached.example/item-$i", $cache);
+            $this->assertIsArray($t);
+            $this->assertSame('93.184.216.34', $t['ip']);
+        }
+        $this->assertSame(1, $lookups, 'same host should only resolve once when sharing $hostCache');
+        // URL-level checks (credentials, bad port, control chars) must still run even on cached hosts.
+        $this->assertFalse(SafeHttpUrl::resolve('https://user:pass@cached.example/secret', $cache));
+        $this->assertFalse(SafeHttpUrl::resolve('https://cached.example:22/', $cache));
+        $this->assertFalse(SafeHttpUrl::resolve("https://cached.example/\x00", $cache));
+        // Negative DNS answers are cached as false too.
+        $this->assertFalse(SafeHttpUrl::resolve('https://private.example/a', $cache));
+        $this->assertFalse(SafeHttpUrl::resolve('https://private.example/b', $cache));
+        $this->assertSame(2, $lookups);
+    }
 }

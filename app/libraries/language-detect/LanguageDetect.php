@@ -18,6 +18,9 @@
  * @version   SVN: $Id: LanguageDetect.php 322353 2012-01-16 08:41:43Z cweiske $
  * @link      http://pear.php.net/package/Text_LanguageDetect/
  * @link      http://langdetect.blogspot.com/
+ *
+ * Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
+ * 2026-12-08: restrict model database unserialize() with allowed_classes => false.
  */
 
 require_once 'LanguageDetect/Exception.php';
@@ -223,7 +226,7 @@ class Text_LanguageDetect
             );
         }
 
-        return unserialize(file_get_contents($fname));
+        return unserialize(file_get_contents($fname), array('allowed_classes' => false));
     }
 
 

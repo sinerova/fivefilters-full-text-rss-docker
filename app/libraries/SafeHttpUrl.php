@@ -38,10 +38,12 @@ class SafeHttpUrl
 
 	/**
 	 * Parse and validate a URL, resolve its host, and return the vetted target.
+	 * Optional $hostCache caches host -> public IPs|false for the caller's request lifetime
+	 * (all URL syntax, scheme, credential, and port checks still run on every call).
 	 *
 	 * @return array|false array('url' => string, 'host' => string, 'port' => int, 'ip' => string, 'ips' => string[]) or false
 	 */
-	public static function resolve($url)
+	public static function resolve($url, ?array &$hostCache = null)
 	{
 		if (!is_string($url) || $url === '' || strlen($url) > 2048) return false;
 		if (self::$testAllowedHosts !== null || self::$testHostIpMap !== null) {
@@ -70,7 +72,14 @@ class SafeHttpUrl
 		$port = isset($parts['port']) ? (int)$parts['port'] : self::DEFAULT_PORTS[$scheme];
 		if (!in_array($port, self::ALLOWED_PORTS, true)) return false;
 
-		$ips = self::resolvePublicIps($host);
+		if ($hostCache !== null && array_key_exists($host, $hostCache)) {
+			$ips = $hostCache[$host];
+		} else {
+			$ips = self::resolvePublicIps($host);
+			if ($hostCache !== null) {
+				$hostCache[$host] = $ips;
+			}
+		}
 		if ($ips === false) return false;
 
 		return array('url' => $url, 'host' => $host, 'port' => $port, 'ip' => $ips[0], 'ips' => $ips);

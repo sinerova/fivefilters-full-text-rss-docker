@@ -78,7 +78,7 @@ $frontendOptions = array(
 );
 $backendOptions = array(
 	'cache_dir' => $options->cache_dir.'/rss/',
-	'file_locking' => false,
+	'file_locking' => true,
 	'read_control' => true,
 	'read_control_type' => 'strlen',
 	'hashed_directory_level' => $options->cache_directory_level,
@@ -99,7 +99,7 @@ $frontendOptions = array(
 );
 $backendOptions = array(
 	'cache_dir' => $options->cache_dir.'/rss-with-key/',
-	'file_locking' => false,
+	'file_locking' => true,
 	'read_control' => true,
 	'read_control_type' => 'strlen',
 	'hashed_directory_level' => $options->cache_directory_level,

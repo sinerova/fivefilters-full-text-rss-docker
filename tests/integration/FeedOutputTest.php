@@ -802,4 +802,87 @@ PHP);
         $this->assertSame('Item ü & one', html_entity_decode($items[0]->get_title(), ENT_QUOTES, 'UTF-8'));
         $this->assertSame('g1', $items[0]->get_id());
     }
+
+    public function testFailedItemDoesNotInheritPreviousItemMetadata(): void
+    {
+        $feed = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/identifier-feed.xml';
+        $json = json_decode(self::render($feed, array('format' => 'json')), true);
+        $this->assertIsArray($json);
+        $items = $json['rss']['channel']['item'];
+        $this->assertCount(3, $items);
+        $this->assertSame('text/html', $items[0]['dc_format'] ?? null);
+        $this->assertSame('en', $items[0]['dc_language'] ?? null);
+        // Item 1 is a 404 (/gone.html) and must not inherit item 0's dc_format or dc_language.
+        $this->assertArrayNotHasKey('dc_format', $items[1]);
+        $this->assertArrayNotHasKey('dc_language', $items[1]);
+    }
+
+    public function testArrayQueryParametersDoNotCrashWithTypeError(): void
+    {
+        $out = trim(self::render('', array('url' => array('http://example.com'))));
+        $this->assertSame('Invalid URL supplied', $out);
+
+        $feed = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
+        $xml = self::render($feed, array('links' => array('remove'), 'accept' => array('feed')));
+        $this->assertStringContainsString('<rss', $xml);
+    }
+
+    public function testRemoveUrlCruftPreservesQueryDelimiterWhenFirstParamIsUtm(): void
+    {
+        $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/redirect-utm';
+        $json = json_decode(self::render($url, array('format' => 'json')), true);
+        $this->assertIsArray($json);
+        $item = $json['rss']['channel']['item'];
+        $this->assertStringEndsWith('/article.html?id=42', (string)($item['dc_identifier'] ?? ''));
+    }
+
+    public function testSinglePageLinkRespectsAllowedHosts(): void
+    {
+        $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;
+        $ruleFile = self::$staged . '/site_config/custom/' . FTR_FIXTURE_HOST . '.txt';
+        @mkdir(dirname($ruleFile), 0777, true);
+        file_put_contents($ruleFile, "single_page_link: //a[@class='print']/@href\n");
+        try {
+            // single_page_link pointing to a disallowed host must be ignored, keeping original page content.
+            $xml = self::render(
+                $base . '/single-page-host.html?to=' . urlencode('http://disallowed.example/print'),
+                array(),
+                array(),
+                array('ftr_allowed_hosts' => FTR_FIXTURE_HOST)
+            );
+        } finally {
+            @unlink($ruleFile);
+        }
+        $this->assertStringContainsString('Original page body paragraph', $xml);
+    }
+
+    public function testRelativeUrlContainingHttpInQueryStringIsAbsolutized(): void
+    {
+        $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;
+        $html = self::firstItemHtml(self::render($base . '/relative-http-query.html'));
+        $this->assertStringContainsString('href="' . $base . '/go?next=http://other.example/x"', $html);
+    }
+
+    public function testExtractPhpHonorsExplicitXssZeroWhenConfiguredAsUser(): void
+    {
+        $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html';
+        // With xss_filter=user, extract.php still filters by default, but honors explicit xss=0.
+        $filtered = self::render($url, array(), array(), array('ftr_xss_filter' => 'user'), 'extract.php');
+        $this->assertStringNotContainsString('onclick', $filtered);
+
+        $unfiltered = self::render($url, array('xss' => '0'), array(), array('ftr_xss_filter' => 'user'), 'extract.php');
+        $this->assertStringContainsString('onclick', $unfiltered);
+    }
+
+    public function testCacheHitSendsCacheControlHeaders(): void
+    {
+        $feed = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
+        // Confirm the cache-hit path invokes ftr_send_cache_headers() before exiting, and that
+        // cache hits return the same body as misses.
+        $src = (string)file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php');
+        $this->assertMatchesRegularExpression('/\$data = \$cache->load\(\$cache_id\).*?ftr_send_cache_headers\(\);/s', $src);
+        $miss = self::render($feed);
+        $hit = self::render($feed);
+        $this->assertSame($miss, $hit);
+    }
 }
