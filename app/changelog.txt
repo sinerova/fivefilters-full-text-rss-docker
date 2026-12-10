@@ -8,6 +8,11 @@ affiliated with FiveFilters.org. The entries above "3.8.2 (unreleased)" are thos
 dated by release; the version string in the code stays 3.8. The entries from
 "3.8.2 (unreleased)" down are FiveFilters' own changelog.
 
+3.8.6.1-hardened (2026-12-09)
+ - Maintenance: simplified the 3.8.6 code without changing feed output, the API or the configuration options. Humble HTTP Agent drops leftovers of the removed stream transport (the HTTP context, the transport switch, setDeadline() and headersToString()), builds its outbound headers in one loop, and shares gzip detection and size-limited decoding between meta refresh detection and get(). RollingCurl's loop, Srcset, get_self_url(), remove_url_cruft(), admin pattern deletion and the web UI scripts are shorter, and admin/update.php checks the HTTP status before it saves the download
+ - Docs: CONFIGURATION.md documents max_wall_time, http_low_speed_limit and http_low_speed_time, and LIBRARIES.md describes the htmLawed elements override
+ - Tests: the HTTP fetch guard test is split into focused tests, including one that fetches every URL with a rolling window of one, and the container smoke test checks the security headers and CSP of index.php and admin/login.php separately; suite at 352 PHPUnit tests and 40 container smoke checks
+
 3.8.6-hardened (2026-12-09)
  - Hardening: HTML sanitization now strips <style>, <link>, <meta>, <form>, <input>, <button>, <select>, <textarea>, <template>, <noscript> and <base> elements, restricts allowed URL schemes to http, https and mailto (blocking file:// and others), and sanitizes srcset attributes on fallback feed descriptions
  - Hardening: Apache blocks PATH_INFO bypasses on internal PHP files and denies /admin/update.php, disables MultiViews and unused modules, and sends X-Frame-Options, X-Content-Type-Options and Referrer-Policy headers. The web UI and admin pages enforce a Content-Security-Policy with script-src 'self' (default-src 'none' on admin login)
