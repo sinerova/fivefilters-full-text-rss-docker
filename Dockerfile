@@ -96,10 +96,11 @@ RUN set -eux; \
     case "$cmd" in *"'--with-readline'"*) ;; *) echo "The base image no longer passes --with-readline: review this stage." >&2; exit 1 ;; esac; \
     cmd="$(printf '%s' "$cmd" | sed -e "s/'--with-readline'/'--with-libedit'/" \
         -e "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
-    # The PHP 8.6 base image no longer builds mbstring (it dropped --enable-mbstring), and this application needs\
-    # both mbstring (libonig-dev) and tidy (libtidy-dev). Add them where PHP 8.4's configure command had mbstring.\
+    # The PHP 8.6 base image no longer builds mbstring (it dropped --enable-mbstring) and does not build tidy, and\
+    # this application needs both. Add mbstring (libonig-dev) where PHP 8.4's configure command had it, and tidy\
+    # (libtidy-dev) as a shared extension.\
     case "$cmd" in *"'--enable-mbstring'"*) ;; *"'--enable-mysqlnd'"*) cmd="$(printf '%s' "$cmd" | sed "s/'--enable-mysqlnd'/'--enable-mbstring' '--enable-mysqlnd'/")" ;; *) echo "No place to add --enable-mbstring: review this stage." >&2; exit 1 ;; esac; \
-    case "$cmd" in *"'--with-tidy"* ) ;; *) cmd="$cmd '--with-tidy=shared'" ;; esac; \
+    case "$cmd" in *"'--with-tidy"*) ;; *) cmd="$cmd '--with-tidy=shared'" ;; esac; \
     ext_dir="$(cat /target/extension-dir)"; \
     export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"; \
     docker-php-source extract; \
@@ -119,9 +120,7 @@ RUN set -eux; \
     strip --strip-all /out/usr/local/bin/php "/out$ext_dir/sodium.so" "/out$ext_dir/tidy.so"; \
     strip --strip-unneeded /out/usr/lib/apache2/modules/libphp.so; \
     # Record which runtime package provides the target's shared libtidy so runtime-os installs only that library.\
-    libtidy="$(readlink -f "/usr/lib/$multiarch/libtidy.so")"; \
-    test -n "$libtidy"; \
-    dpkg -S "$libtidy" | head -n1 | cut -d: -f1 > /meta/tidy-runtime-pkg; \
+    dpkg -S "$(readlink -f "/usr/lib/$multiarch/libtidy.so")" | head -n1 | cut -d: -f1 > /meta/tidy-runtime-pkg; \
     test -s /meta/tidy-runtime-pkg; \
     # Direct dependencies; readelf reads any architecture. runtime-os checks the indirect ones with ldd.\
     if readelf -d /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory)'; then \

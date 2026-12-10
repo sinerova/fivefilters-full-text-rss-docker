@@ -114,24 +114,20 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
 
     // ---------------------------------------------------------------- 2. option defaults
 
-    /** @return string[] */
-    public static function optionNames(string $config): array
+    /** @return string[] options that $config sets and $other does not, except those in $except */
+    public static function missingOptions(string $config, string $other, array $except = []): array
     {
-        preg_match_all('~^\s*\$options->(\w+)\s*(?:\[[^\]]*\]\s*)?=~m', $config, $m);
-        return array_values(array_unique($m[1]));
+        $names = static function (string $php): array {
+            preg_match_all('~^\s*\$options->(\w+)\s*(?:\[[^\]]*\]\s*)?=~m', $php, $m);
+            return array_unique($m[1]);
+        };
+        return array_values(array_diff($names($config), $names($other), $except));
     }
 
     public function testEveryShippedOptionHasADefaultInAppConfig(): void
     {
-        $missing = array_diff(self::optionNames(self::read('docker/custom_config.php')), self::optionNames(self::read('app/config.php')));
-        $this->assertSame([], array_values($missing), 'A new option needs its default in app/config.php as well as the shipped value in docker/custom_config.php (an older custom_config.php must keep working).');
-    }
-
-    public function testOptionLintReportsSeededViolation(): void
-    {
-        $shipped = "\$options->a = 1;\n\$options->brand_new = 2;\n";
-        $default = "\$options->a = 1;\n";
-        $this->assertSame(['brand_new'], array_values(array_diff(self::optionNames($shipped), self::optionNames($default))));
+        $missing = self::missingOptions(self::read('docker/custom_config.php'), self::read('app/config.php'));
+        $this->assertSame([], $missing, 'A new option needs its default in app/config.php as well as the shipped value in docker/custom_config.php (an older custom_config.php must keep working).');
     }
 
     /** Options that app/config.php defines and docker/custom_config.php deliberately leaves at the default. */
@@ -139,17 +135,14 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
 
     public function testEveryOptionInAppConfigHasAShippedValue(): void
     {
-        $missing = array_diff(
-            self::optionNames(self::read('app/config.php')),
-            self::optionNames(self::read('docker/custom_config.php')),
-            self::NOT_SHIPPED
-        );
-        $this->assertSame([], array_values($missing), 'A new option needs its shipped value in docker/custom_config.php (the image copies it over config.php), or an entry in NOT_SHIPPED here if the default is the shipped value.');
+        $missing = self::missingOptions(self::read('app/config.php'), self::read('docker/custom_config.php'), self::NOT_SHIPPED);
+        $this->assertSame([], $missing, 'A new option needs its shipped value in docker/custom_config.php (the image copies it over config.php), or an entry in NOT_SHIPPED here if the default is the shipped value.');
     }
 
-    public function testShippedValueLintReportsSeededViolation(): void
+    public function testOptionLintReportsSeededViolations(): void
     {
-        $this->assertSame(['brand_new'], array_values(array_diff(self::optionNames("\$options->a = 1;\n\$options->brand_new = 2;\n"), self::optionNames("\$options->a = 1;\n"))));
+        $config = "\$options->a = 1;\n\$options->brand_new = 2;\n\$options->left_at_default = 3;\n";
+        $this->assertSame(['brand_new'], self::missingOptions($config, "\$options->a = 1;\n", ['left_at_default']));
     }
 
     // ---------------------------------------------------------------- 3. files that must not be served
@@ -168,6 +161,16 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         return array_map(static fn($p) => '~' . str_replace('~', '\~', $p) . '~', $m[1]);
     }
 
+    private static function isDenied(string $requestPath, array $patterns): bool
+    {
+        foreach ($patterns as $re) {
+            if (preg_match($re, $requestPath) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** @return string[] files under app/ that are neither served on purpose nor denied */
     public static function exposedFiles(array $files, array $patterns): array
     {
@@ -177,10 +180,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             foreach (self::SERVED_PREFIXES as $p) {
                 $served = $served || str_starts_with($rel, $p);
             }
-            $denied = false;
-            foreach ($patterns as $re) {
-                $denied = $denied || preg_match($re, '/' . $rel) === 1;
-            }
+            $denied = self::isDenied('/' . $rel, $patterns);
             if ($served === $denied) {
                 $exposed[] = ($served ? 'served but denied: ' : 'neither served nor denied: ') . $rel;
             }
@@ -194,12 +194,8 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertNotEmpty($patterns);
         $this->assertSame([], self::exposedFiles(self::files(FTR_APP_DIR), $patterns), 'A file in app/ that must not be served needs a rule in the LocationMatch of docker/ftr-site.conf (and a check in tests/container/smoke.sh). One that must be served goes in SERVED here.');
         // Internal PHP files must also match when PATH_INFO is appended (e.g. /config.php/x).
-        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/admin/update.php/x'] as $pathInfo) {
-            $denied = false;
-            foreach ($patterns as $re) {
-                $denied = $denied || preg_match($re, $pathInfo) === 1;
-            }
-            $this->assertTrue($denied, "PATH_INFO variant must be denied by docker/ftr-site.conf: $pathInfo");
+        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/custom_index.php/x', '/custom_init.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/admin/update.php/x'] as $pathInfo) {
+            $this->assertTrue(self::isDenied($pathInfo, $patterns), "PATH_INFO variant must be denied by docker/ftr-site.conf: $pathInfo");
         }
     }
 

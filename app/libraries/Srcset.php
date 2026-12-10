@@ -51,33 +51,28 @@ final class Srcset {
 	 * are dropped. Returns '' if nothing usable is left or the value is oversized.
 	 */
 	public static function absolutize($srcset, $base) {
-		$srcset = (string)$srcset;
-		if ($srcset === '' || strlen($srcset) > self::MAX_LENGTH) return '';
-		$kept = array();
-		foreach (self::parse($srcset) as $candidate) {
-			list($url, $desc) = $candidate;
-			if (!preg_match('!^https?://!i', $url)) {
-				$absolute = \SimplePie\IRI::absolutize($base, str_replace(' ', '%20', $url));
-				$url = $absolute ? (string)$absolute->get_uri() : '';
-			}
-			if (!preg_match('!^https?://\S+$!i', $url) || substr($url, -1) === ',') continue;
-			if ($desc !== '' && !preg_match('/^\d+(\.\d+)?[wx]$/i', $desc)) continue;
-			$kept[] = ($desc === '') ? $url : $url.' '.$desc;
-		}
-		return implode(', ', $kept);
+		return self::filter($srcset, $base);
 	}
 
 	/**
-	 * Keep only candidates whose URL is already http(s):// and whose descriptor is empty or "<n>w"/"<n>x".
-	 * Used by the XSS filter so fallback descriptions (and HTML when rewrite_relative_urls is disabled)
-	 * cannot emit javascript:, data:, or file:// candidates inside srcset attributes.
+	 * Like absolutize(), but without a base: relative URLs are dropped too. Used by the XSS filter so that
+	 * fallback descriptions (and HTML when rewrite_relative_urls is disabled) cannot emit javascript:, data:
+	 * or file:// candidates inside srcset attributes.
 	 */
 	public static function sanitize($srcset) {
+		return self::filter($srcset, null);
+	}
+
+	/** Resolves relative URLs against $base unless it is null, then keeps the valid http(s) candidates. */
+	private static function filter($srcset, $base) {
 		$srcset = (string)$srcset;
 		if ($srcset === '' || strlen($srcset) > self::MAX_LENGTH) return '';
 		$kept = array();
-		foreach (self::parse($srcset) as $candidate) {
-			list($url, $desc) = $candidate;
+		foreach (self::parse($srcset) as list($url, $desc)) {
+			if ($base !== null && !preg_match('!^https?://!i', $url)) {
+				$absolute = \SimplePie\IRI::absolutize($base, str_replace(' ', '%20', $url));
+				$url = $absolute ? (string)$absolute->get_uri() : '';
+			}
 			if (!preg_match('!^https?://\S+$!i', $url) || substr($url, -1) === ',') continue;
 			if ($desc !== '' && !preg_match('/^\d+(\.\d+)?[wx]$/i', $desc)) continue;
 			$kept[] = ($desc === '') ? $url : $url.' '.$desc;

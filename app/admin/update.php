@@ -204,14 +204,11 @@ if (!is_array($latest_remote_response)) {
 	println("Sorry, something went wrong. Please contact us if the problem persists.");
 	exit;
 }
-@file_put_contents($tmp_latest_local, $latest_remote_response['body']);
-//$headers = implode("\n", $http_response_header);
-$headers = $latest_remote_response['headers'];
-//var_dump($headers); exit;
-if ((int)($latest_remote_response['status_code'] ?? 0) !== 200 && !preg_match('!^HTTP/(?:1\.[01]|2(?:\.0)?)\s+200\b!m', $headers)) {
+if ($latest_remote_response['status_code'] !== 200) {
 	println("Sorry, something went wrong. Please contact us if the problem persists.");
 	exit;
 }
+@file_put_contents($tmp_latest_local, $latest_remote_response['body']);
 if (class_exists('ZipArchive') && file_exists($tmp_latest_local)) {
 	println("Downloaded latest copy of the site pattern files to $tmp_latest_local");
 	$zip = new ZipArchive;

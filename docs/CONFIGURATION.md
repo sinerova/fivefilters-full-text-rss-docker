@@ -49,6 +49,8 @@ Example requests: [calls.http](calls.http).
 - `max=` limits the number of items in a feed. It is capped by `max_entries` (25) in `custom_config.php`, and `default_entries` is 10. Raise these there if you need more, knowing that each item costs one or more outbound fetches.
 - Multipage articles stop after `max_multipage` (10) pages.
 - Feed downloads have a 20-second timeout, and each article fetch has a 15-second timeout.
+- All the fetches for one request share a wall-clock budget, `max_wall_time` (50 seconds): once it is spent, fetches in progress are aborted and no new ones start.
+- A transfer slower than `http_low_speed_limit` (1024 bytes per second) for `http_low_speed_time` (10 seconds) is aborted.
 - Responses larger than 10 MiB are aborted.
 
 ## Cache

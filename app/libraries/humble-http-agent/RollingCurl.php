@@ -12,7 +12,8 @@ Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-dock
   spl_object_id() (PHP 8 CurlHandle objects); count() declares its int return type;
   transfers abort when the body exceeds HumbleHttpAgent::MAX_RESPONSE_BYTES.
 - 2026-11-22: the cURL error number is recorded in each request's info.
-- 2026-12-08: allow window_size >= 1 for rolling windows and avoid busy-spin when
+- 2026-12-08: allow window_size >= 1 for rolling windows, keep the loop running when a
+  queued request starts after the active ones finished, and avoid busy-spin when
   curl_multi_select() returns -1.
 
 Licence text: ../../LICENSE-Apache-2.0.txt. The Apache licence applies to this file only;
@@ -345,7 +346,7 @@ class RollingCurl implements Countable {
                     $key = spl_object_id($ch);
                     $this->requestMap[$key] = $i;
                     $i++;
-                    // Ensure the loop continues even if all previously active handles finished in the same tick.
+                    // curl_multi_exec() has not counted the new handle yet.
                     $running = 1;
                 }
 
@@ -359,7 +360,7 @@ class RollingCurl implements Countable {
                 usleep(1000);
             }
 
-        } while ($running || !empty($this->requestMap));
+        } while ($running);
         curl_multi_close($master);
         return true;
     }

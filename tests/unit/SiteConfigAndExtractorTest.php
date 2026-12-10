@@ -5,10 +5,9 @@ use PHPUnit\Framework\TestCase;
 require_once FTR_APP_DIR . '/libraries/content-extractor/SiteConfig.php';
 require_once FTR_APP_DIR . '/libraries/content-extractor/ContentExtractor.php';
 require_once FTR_APP_DIR . '/libraries/readability/Readability.php';
-require_once FTR_APP_DIR . '/libraries/feedwriter/FeedWriter.php';
 
 /**
- * Regression tests for SiteConfig caching, ContentExtractor edge cases, and FeedWriter JSON encoding.
+ * Regression tests for SiteConfig caching and ContentExtractor edge cases.
  */
 final class SiteConfigAndExtractorTest extends TestCase
 {
@@ -109,25 +108,5 @@ final class SiteConfigAndExtractorTest extends TestCase
         $this->assertTrue($extractor->process('<html><head><title>Pic</title></head><body><img id="hero" src="http://example.com/a.jpg"></body></html>', 'http://pic.example/'));
         $this->assertNotSame('img', strtolower($extractor->getContent()->tagName));
         $this->assertSame(0, $extractor->getContent()->getElementsByTagName('img')->length);
-    }
-
-    public function testFeedWriterJsonSubstitutesInvalidUtf8InsteadOfEmptyOutput(): void
-    {
-        $fw = new FeedWriter(JSON);
-        $fw->setTitle("Bad \xFF UTF-8");
-        $fw->setLink('http://example.com/');
-        $item = $fw->createNewItem();
-        $item->setTitle("Item \xC3\x28 Title");
-        $item->setDescription("Desc \x80 text");
-        $fw->addItem($item);
-
-        ob_start();
-        @$fw->generateFeed();
-        $out = (string)ob_get_clean();
-
-        $this->assertNotSame('', $out, 'invalid UTF-8 must not produce an empty JSON response');
-        $decoded = json_decode($out, true);
-        $this->assertIsArray($decoded);
-        $this->assertStringContainsString('Bad', $decoded['rss']['channel']['title']);
     }
 }

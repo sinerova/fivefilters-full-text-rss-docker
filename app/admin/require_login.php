@@ -45,9 +45,9 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST' &
 			'expires' => time() - 42000,
 			'path' => $params['path'],
 			'domain' => $params['domain'],
-			'secure' => (bool)$params['secure'],
-			'httponly' => (bool)$params['httponly'],
-			'samesite' => !empty($params['samesite']) ? $params['samesite'] : 'Lax',
+			'secure' => $params['secure'],
+			'httponly' => $params['httponly'],
+			'samesite' => $params['samesite'],
 		));
 	}
 	@session_destroy();

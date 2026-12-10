@@ -1,28 +1,18 @@
-(function () {
-	$(document).ready(function () {
-		$('input#search').bind('keyup', function () {
-			var inputString = $(this).val();
-			var items = $('ul#list li');
-			items.hide();
-			items.each(function () {
-				var item = $(this).text().toString();
-				if (item.indexOf(inputString) >= 0) {
-					$(this).show();
-				}
-			});
+$(function () {
+	// Filter the list of site config files as the user types.
+	$('#search').keyup(function () {
+		var query = $(this).val();
+		$('#list li').each(function () {
+			$(this).toggle($(this).text().indexOf(query) >= 0);
 		});
-
-		$('form.ftr-delete-form').submit(function () {
-			return confirm('Are you sure?');
-		});
-
-		var configArea = document.getElementById('config');
-		if (configArea && typeof CodeMirror !== 'undefined') {
-			CodeMirror.fromTextArea(configArea, {
-				lineNumbers: true,
-				theme: 'default',
-				lineWrapping: true
-			});
-		}
 	});
-})();
+
+	$('form.ftr-delete-form').submit(function () {
+		return confirm('Are you sure?');
+	});
+
+	var config = document.getElementById('config');
+	if (config) {
+		CodeMirror.fromTextArea(config, {lineNumbers: true, theme: 'default', lineWrapping: true});
+	}
+});
