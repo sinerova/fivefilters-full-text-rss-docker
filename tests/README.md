@@ -20,10 +20,19 @@ docker run --rm --user root --entrypoint sh -v "$PWD:/repo" ftr:test -c 'cd /rep
 - `unit/`: no network. Covers the SSRF guard, the html5 parser, SimplePie `file://` handling and the feed writer (`FeedWriterTest.php`: RSS 2.0 structure, escaping, repeated elements, JSON and `simplejson` shape), and the 3.9 parity code: `HostList`, `Srcset`, `JsonLd`, `HtmlToText`, meta refresh parsing and the shipped fingerprints.
 - **Repository conventions** (`unit/RepoConventionsTest.php`) are rules that tests enforce instead of prose: outbound HTTP only through `SafeHttpUrl`, every option has a default in `app/config.php` and a shipped value in `docker/custom_config.php`, files in `app/` are served on purpose or denied by `docker/ftr-site.conf`, libraries are listed in `docs/LIBRARIES.md`, top-level files are image inputs or in `.dockerignore`, Dockerfile layer caching, the source links and changelog agree with the build, and `docs/INVESTIGATION.md` is unchanged. Each rule has a second test with a seeded violation, so a rule that cannot fail is caught. In `integration/FeedOutputTest.php`, `testEveryRequestParameterIsClassified` and `testCachedResponseIsNeverServedForDifferentParameters` make a new request parameter either part of the cache id or explicitly exempt.
 - `integration/`: runs `makefulltextfeed.php` in a child PHP process against the fixtures. Covers RSS 2.0 and JSON/JSONP output, the XSS default, admin config, fetch limits, and the 3.9 parity features end to end (`content=text`, `images=0`, srcset, JSON-LD, `allowed_hosts`, default parser). Tests that need the fixture server skip if it is not running.
+- **Gates for replacing the parser, extractor or sanitizer.** `integration/XssSanitizerCorpusTest.php` sends each vector in `fixtures/xss-vectors.php` (script, event handlers, encoded `javascript:` URLs, srcset, SVG and MathML, comments, raw-text elements, forms, `<base>`, `<meta>`, embedded content, DOM clobbering, mutation XSS) through the endpoint twice: as a feed description it falls back to, and inside an extracted article. It reads the output with PHP's HTML5 parser, as a feed reader's browser would, and fails on any active element, SVG or MathML, comment, event handler or `style` attribute, URL with an active scheme, or output that changes when parsed again. `integration/ParityFixturesTest.php` checks what is extracted from the `/parity/` pages in `fixtures/router.php`: character sets declared only in a `<meta>`, tables, lazy-loaded images, `<picture>`, footnotes, multipage articles and deep nesting. Both check the parsed result, not its serialization, so they hold for any implementation. New integration tests use the `EndpointHarness` trait.
 - **Diagnostics are failures.** The integration harness runs the endpoint with `error_reporting=E_ALL` and fails any test that logs a PHP warning, notice, deprecation or fatal error, and `phpunit.xml.dist` fails on deprecations. The shipped `php.ini` hides deprecations in production, so this is where they show up.
 - The harness empties the staged app's `cache/` before every test (the shipped config caches results), so tests do not see each other's output.
 
 Set `FTR_FIXTURE_PORT` to use a different port.
+
+## Benchmark
+
+```sh
+docker run --rm --user root --entrypoint php -v "$PWD:/repo" ftr:test /repo/tests/bench.php
+```
+
+Runs `makefulltextfeed.php` on a feed of 25 generated article pages (about 1.4 MB of HTML, the same on every run) served from a local PHP server, with caching off and the default parameters. Prints the median request time, the peak memory and the time of each stage (feed, fetch, extract, sanitize, ...), which it reads from the endpoint's `&debug` messages. `--runs=N` sets the number of runs and `--json` prints the result as JSON. It uses only the endpoint, so it compares any two versions of the application on the same PHP.
 
 ## Container smoke test
 

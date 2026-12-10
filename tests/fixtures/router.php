@@ -296,6 +296,108 @@ switch ($path) {
             . '</item></channel></rss>';
         return true;
 
+    case '/xss-feed.xml':
+    case '/xss-article-feed.xml':
+        // Vectors from xss-vectors.php, "n" of them from index "from", one per item. In xss-feed.xml the vector is
+        // the item description and the link is missing, so the endpoint falls back to the description and
+        // sanitizes it. In xss-article-feed.xml each item links to /xss-article.html, which holds the vector.
+        $vectors = require __DIR__ . '/xss-vectors.php';
+        $base = 'http://127.0.0.1:' . ($_SERVER['SERVER_PORT'] ?? 8082);
+        $inArticle = $path === '/xss-article-feed.xml';
+        header('Content-Type: application/rss+xml; charset=utf-8');
+        echo '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>XSS</title><link>' . $base . '/</link><description>d</description>';
+        foreach (array_slice($vectors, (int)($_GET['from'] ?? 0), (int)($_GET['n'] ?? 10), true) as $i => $vector) {
+            $link = $inArticle ? "$base/xss-article.html?v=$i" : "$base/gone.html?v=$i";
+            echo '<item><title>Vector ' . $i . '</title><link>' . htmlspecialchars($link, ENT_XML1) . '</link><guid isPermaLink="false">xss-' . $i . '</guid>'
+                . '<description>' . htmlspecialchars($inArticle ? 'Feed description' : $vector, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</description></item>';
+        }
+        echo '</channel></rss>';
+        return true;
+
+    case '/xss-article.html':
+        // The marker comes first: some vectors (<plaintext>, <xmp>, ...) turn everything after them into text.
+        $vectors = require __DIR__ . '/xss-vectors.php';
+        $i = (int)($_GET['v'] ?? 0);
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="en"><head><title>Vector ' . $i . '</title></head><body><div id="xss-body">'
+            . '<p>XSSMARK' . $i . ' opens this article with ordinary prose, commas, and sentences.</p>'
+            . $vectors[$i]
+            . '<p>The closing paragraph has more ordinary prose, commas, and sentences.</p></div></body></html>';
+        return true;
+
+    case '/parity/latin1.html':
+    case '/parity/cp1252.html':
+    case '/parity/sjis.html':
+    case '/parity/header-charset.html':
+    case '/parity/table.html':
+    case '/parity/lazy.html':
+    case '/parity/picture.html':
+    case '/parity/footnotes.html':
+    case '/parity/multipage.html':
+    case '/parity/deep.html':
+        // Pages for tests/integration/ParityFixturesTest.php. Non-UTF-8 bytes are written as escapes, and the
+        // Content-Type header has no charset unless the test is about it (PHP adds default_charset to text/*
+        // types), so the <meta> declaration decides.
+        ini_set('default_charset', '');
+        $prose = '';
+        foreach (['first', 'second', 'third'] as $n) {
+            $prose .= "<p>The $n paragraph is long enough for the extractor to keep it, with commas, clauses, and several sentences "
+                . 'of prose. It talks about nothing in particular, at length, so that the scoring prefers this container to the '
+                . 'navigation and the footer, which hold only a few short links.</p>';
+        }
+        $page = static fn(string $head, string $body) => "<!DOCTYPE html><html lang=\"en\"><head>$head<title>Parity</title></head>"
+            . "<body><nav><a href=\"/\">Home</a> <a href=\"/about\">About</a></nav><article>$body</article><footer>Footer</footer></body></html>";
+        $contentType = 'text/html';
+        switch ($path) {
+            case '/parity/latin1.html':
+                $html = $page('<meta charset="iso-8859-1">', "<p>Latin-1: caf\xE9, na\xEFve, \xA330, \xBD.</p>$prose");
+                break;
+            case '/parity/cp1252.html':
+                $html = $page('<meta http-equiv="Content-Type" content="text/html; charset=windows-1252">', "<p>Windows-1252: \x93quoted\x94 \x80 5 \x96 dash\x85</p>$prose");
+                break;
+            case '/parity/sjis.html':
+                $html = $page('<meta charset="shift_jis">', "<p>Shift_JIS: \x93\xFA\x96\x7B\x8C\xEA.</p>$prose");
+                break;
+            case '/parity/header-charset.html':
+                // The header says UTF-8 and the <meta> says Latin-1: the bytes are UTF-8.
+                $contentType = 'text/html; charset=utf-8';
+                $html = $page('<meta charset="iso-8859-1">', "<p>Header wins: caf\xC3\xA9.</p>$prose");
+                break;
+            case '/parity/table.html':
+                $html = $page('', "$prose<table><caption>Results</caption><thead><tr><th>Name</th><th>Score</th></tr></thead>"
+                    . '<tbody><tr><td>Alpha</td><td>1</td></tr><tr><td>Beta</td><td>2</td></tr><tr><td colspan="2">Total, 3</td></tr></tbody></table>'
+                    . $prose);
+                break;
+            case '/parity/lazy.html':
+                $html = $page('', $prose
+                    . '<p><img class="lazyload" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" data-src="/img/lazy1.jpg" alt="Lazy one"></p>'
+                    . '<p><img data-lazy-src="/img/lazy2.jpg" src="/img/placeholder.gif" alt="Lazy two"><noscript><img src="/img/lazy2.jpg" alt="Lazy two"></noscript></p>'
+                    . $prose);
+                break;
+            case '/parity/picture.html':
+                $html = $page('', $prose
+                    . '<figure><picture><source type="image/webp" srcset="/img/p.webp 1x, /img/p@2x.webp 2x">'
+                    . '<img src="/img/p.jpg" srcset="/img/p.jpg 1x, /img/p@2x.jpg 2x" alt="Picture"></picture><figcaption>Caption text</figcaption></figure>'
+                    . $prose);
+                break;
+            case '/parity/footnotes.html':
+                $html = $page('', '<p>A claim that needs a source<sup id="ref1"><a href="#fn1">1</a></sup>, with prose, commas, and clauses around it.</p>'
+                    . $prose
+                    . '<section class="notes"><ol><li id="fn1">The note text, citing a source, with enough words. <a href="#ref1">Back</a></li></ol></section>');
+                break;
+            case '/parity/multipage.html':
+                $p = max(1, min(3, (int)($_GET['p'] ?? 1)));
+                $next = $p < 3 ? '<a rel="next" href="/parity/multipage.html?p=' . ($p + 1) . '">Next</a>' : '';
+                $html = $page('', "<p>PartMarker-$p begins this page of the article.</p>$prose$next");
+                break;
+            case '/parity/deep.html':
+                $html = $page('', str_repeat('<div>', 300) . "<p>DeepMarker sits under three hundred nested elements.</p>$prose" . str_repeat('</div>', 300));
+                break;
+        }
+        header("Content-Type: $contentType");
+        echo $html;
+        return true;
+
     default:
         http_response_code(404);
         echo 'not found';
