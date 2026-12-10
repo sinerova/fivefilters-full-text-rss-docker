@@ -50,7 +50,7 @@ Or with `docker run`:
 
 ```sh
 docker run -d --name fulltextrss --restart unless-stopped \
-  --read-only --tmpfs /tmp --tmpfs /run/apache2 --tmpfs /var/lock/apache2 \
+  --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges \
   -p 127.0.0.1:8080:8080 -v ftr-cache:/var/www/html/cache \
   ghcr.io/sinerova/fivefilters-full-text-rss:latest

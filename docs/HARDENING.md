@@ -14,7 +14,7 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 
 ## Other hardening
 
-- Apache runs as `www-data` on port 8080 inside the container (no root process). Web access to `/cache` and `/site_config` is denied, and helper files (`cleancache.php`, `libraries/`, changelogs, `*.pp`, config files) are not served.
+- nginx and PHP-FPM run as `www-data`, nginx on port 8080 inside the container (no root process), PHP-FPM on a Unix socket only that user can open. nginx serves an allowlist: the six PHP endpoints, the static assets and the licence texts. Everything else, including `/cache`, `/site_config`, `libraries/`, helper scripts, changelogs, config files and any PATH_INFO suffix, is a 404 that never reaches PHP. PHP-FPM workers cannot start processes (`disable_functions`).
 - Admin login and logout are POST-only with a CSRF token. Login compares credentials with `hash_equals` and regenerates the session. Sessions use `HttpOnly`, `SameSite=Lax`, strict mode, and the `Secure` flag only when HTTPS is genuinely in use.
 - Forwarded headers (`X-Forwarded-Proto` and similar) are trusted only when `trust_forwarded_headers` is set. `public_url` is the canonical base URL when set.
 - JSONP output is disabled by default (`allow_jsonp = false`).

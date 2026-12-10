@@ -8,10 +8,9 @@ services:
     pids_limit: 128
     restart: unless-stopped
     read_only: true
+    # nginx and PHP-FPM write only here: their pid file, socket and temporary files.
     tmpfs:
       - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
-      - /run/apache2:size=16m,mode=1777,noexec,nosuid,nodev
-      - /var/lock/apache2:size=16m,mode=1777,noexec,nosuid,nodev
     security_opt:
       - no-new-privileges:true
     cap_drop:

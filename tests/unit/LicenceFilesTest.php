@@ -176,16 +176,17 @@ final class LicenceFilesTest extends TestCase
 
     /**
      * The base image links PHP against GNU Readline (GPL-3; incompatible with the PHP License of PHP up to 8.5). The image
-     * compiles PHP again with libedit and must not take the base image's PHP or keep GNU Readline.
+     * compiles PHP again without any readline library and must not take the base image's PHP or keep GNU Readline.
      */
-    public function testImageCompilesPhpWithLibeditNotGnuReadline(): void
+    public function testImageCompilesPhpWithoutGnuReadline(): void
     {
         $root = __DIR__ . '/../..';
         $dockerfile = str_replace("\r\n", "\n", file_get_contents("$root/Dockerfile"));
         $this->assertSame(1, preg_match('/^FROM --platform=\$BUILDPLATFORM \S+ AS php-build\n(.*?)\n\n/ms', $dockerfile, $build));
-        $this->assertStringContainsString('libedit-dev', $build[1]);
         $this->assertStringNotContainsString('libreadline-dev', $build[1]);
-        $this->assertStringContainsString("s/'--with-readline'/'--with-libedit'/", $build[1]);
+        $this->assertStringNotContainsString('libedit-dev', $build[1]);
+        $this->assertMatchesRegularExpression("/for opt in [^;]*\"'--with-readline'\"/", $build[1], 'the base image\'s --with-readline is removed');
+        $this->assertStringContainsString("'--without-readline'", $build[1]);
         // Compiled on the build platform, but with the configure command of the target platform's base image
         // (its --build and --with-libdir differ per platform), read in a stage that runs on the target platform.
         $this->assertSame(1, preg_match('/^FROM (\S+) AS php-target\n(.*?)\n\n/ms', $dockerfile, $target));
@@ -196,10 +197,10 @@ final class LicenceFilesTest extends TestCase
         $this->assertStringNotContainsString('php -i', $build[1], 'php-build must not read the build platform\'s configure command');
         $this->assertSame(1, preg_match('/^FROM \S+ AS runtime-os\n(.*?)\n\n/ms', $dockerfile, $runtime));
         $this->assertStringContainsString('COPY --from=php-build /out/ /', $runtime[1]);
-        $this->assertStringContainsString('libedit2', $runtime[1]);
+        $this->assertStringNotContainsString('libedit2', $runtime[1]);
         $this->assertStringContainsString('dpkg --purge $readline', $runtime[1]);
         $smoke = file_get_contents("$root/tests/container/smoke.sh");
-        $this->assertStringContainsString('Readline library => EditLine wrapper', $smoke);
+        $this->assertStringContainsString('php -m | grep -qix readline', $smoke);
     }
 
     /** docs/, tests/, Readme.md and AGENTS.md are AGPL-3.0-or-later, like the application. */

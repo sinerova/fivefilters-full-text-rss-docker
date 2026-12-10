@@ -64,4 +64,4 @@ Results are cached on disk, in the `cache` volume. The cache is disposable: dele
 | `/var/www/html/cache` | yes (volume `rss-cache`) | RSS and content cache |
 | `/var/www/html/site_config/custom` | yes (bind mount `./custom`) | Your own site rules |
 | everything else | no (`read_only: true`, root-owned) | Application code and bundled rules |
-| `/tmp`, `/run/apache2`, `/var/lock/apache2` | tmpfs | Runtime state |
+| `/tmp` | tmpfs | Runtime state (nginx and PHP-FPM pid file, socket, temporary files) |
