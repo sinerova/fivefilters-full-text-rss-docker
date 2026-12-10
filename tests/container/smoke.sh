@@ -50,6 +50,8 @@ ex() { "$CTR" exec "$NAME" sh -c "$1"; }
 http() { ex "curl -s -o /tmp/body -w '%{http_code}' \"$1\"" 2>/dev/null || ex "php -d allow_url_fopen=1 -r '
 \$c = stream_context_create([\"http\" => [\"ignore_errors\" => true]]);
 file_get_contents(\"$1\", false, \$c); preg_match(\"#\\s(\\d{3})\\s#\", http_get_last_response_headers()[0], \$m); echo \$m[1];'"; }
+# Response header lines of a GET request.
+headers() { ex "php -d allow_url_fopen=1 -r '@file_get_contents(\"$1\"); echo implode(\"\\n\", http_get_last_response_headers() ?? []);'"; }
 
 check "no process runs as root" '[ -n "$(ex "ps -eo user=")" ] && [ -z "$(ex "ps -eo user=" | grep -w root)" ]'
 check "app code is not writable" '! ex "touch /var/www/html/index.php 2>/dev/null"'
@@ -83,8 +85,9 @@ check "/admin/require_login.php is not served" '[ "$(http $BASE/admin/require_lo
 check "/admin/update.php is not served" '[ "$(http $BASE/admin/update.php)" = 403 ]'
 check "PATH_INFO bypass on internal PHP files is blocked" '[ "$(http $BASE/config.php/x)" = 403 ] && [ "$(http $BASE/cleancache.php/x)" = 403 ] && [ "$(http $BASE/custom_config.php/x)" = 403 ] && [ "$(http $BASE/admin/require_login.php/x)" = 403 ] && [ "$(http $BASE/admin/session_csrf.php/x)" = 403 ] && [ "$(http $BASE/admin/template.php/x)" = 403 ] && [ "$(http $BASE/admin/update.php/x)" = 403 ]'
 check "array url query parameter returns 400 not 500" '[ "$(http "$BASE/makefulltextfeed.php?url[]=http://example.com")" = 400 ]'
-check "allow_url_fopen is off and OPcache timestamps are disabled" 'ex "php -r \"exit((!ini_get(\\\"allow_url_fopen\\\") && ini_get(\\\"opcache.validate_timestamps\\\") === \\\"0\\\") ? 0 : 1);\""'
-check "security headers and CSP are sent on index.php and admin/login.php" 'ex "php -d allow_url_fopen=1 -r \"@file_get_contents(\\\"http://127.0.0.1:8080/index.php\\\"); \\\$h1=implode(\\\"\\n\\\", http_get_last_response_headers() ?? []); @file_get_contents(\\\"http://127.0.0.1:8080/admin/login.php\\\"); \\\$h2=implode(\\\"\\n\\\", http_get_last_response_headers() ?? []); exit((stripos(\\\$h1, \\\"X-Frame-Options: DENY\\\") !== false && stripos(\\\$h1, \\\"X-Content-Type-Options: nosniff\\\") !== false && stripos(\\\$h1, \\\"Content-Security-Policy:\\\") !== false && stripos(\\\$h2, \\\"Content-Security-Policy:\\\") !== false) ? 0 : 1);\""'
+check "allow_url_fopen is off and OPcache timestamps are disabled" 'i=$(ex "php -i"); echo "$i" | grep -qx "allow_url_fopen => Off => Off" && echo "$i" | grep -qx "opcache.validate_timestamps => Off => Off"'
+check "index.php sends the security headers and a CSP" 'h=$(headers $BASE/index.php); echo "$h" | grep -qix "X-Frame-Options: DENY" && echo "$h" | grep -qix "X-Content-Type-Options: nosniff" && echo "$h" | grep -qi "^Content-Security-Policy:"'
+check "admin/login.php sends a CSP" 'headers $BASE/admin/login.php | grep -qi "^Content-Security-Policy:"'
 check "build toolchain is purged from runtime image" '! ex "command -v gcc || command -v g++ || command -v make || test -e /usr/src/php.tar.xz"'
 check "PHP licence texts are kept (PHP with the Zend Engine, TSRM)" 'ex "grep -q \"Redistribution and use in source and binary forms\" /usr/local/share/doc/php/LICENSE && test -s /usr/local/share/doc/php/TSRM/LICENSE && test -s /usr/local/share/doc/php/ext/mbstring/libmbfl/LICENSE"'
 check "PHP uses libedit, not GNU Readline (GPL-3)" 'ex "php -i | grep -qx \"Readline library => EditLine wrapper\"" && ! ex "ldd /usr/local/bin/php /usr/lib/apache2/modules/libphp.so | grep -q libreadline" && ! ex "dpkg-query -W -f=\"\\\${db:Status-Status}\\n\" \"libreadline*\" 2>/dev/null | grep -qx installed"'

@@ -318,4 +318,24 @@ final class FeedWriterTest extends TestCase
         $xslRaw = (string)file_get_contents($xslPath);
         $this->assertStringContainsString("starts-with(", $xslRaw, 'feed.xsl must guard href schemes');
     }
+
+    public function testJsonSubstitutesInvalidUtf8InsteadOfEmptyOutput(): void
+    {
+        $fw = new FeedWriter(JSON);
+        $fw->setTitle("Bad \xFF UTF-8");
+        $fw->setLink('http://example.com/');
+        $item = $fw->createNewItem();
+        $item->setTitle("Item \xC3\x28 Title");
+        $item->setDescription("Desc \x80 text");
+        $fw->addItem($item);
+
+        ob_start();
+        @$fw->generateFeed();
+        $out = (string)ob_get_clean();
+
+        $this->assertNotSame('', $out, 'invalid UTF-8 must not produce an empty JSON response');
+        $decoded = json_decode($out, true);
+        $this->assertIsArray($decoded);
+        $this->assertStringContainsString('Bad', $decoded['rss']['channel']['title']);
+    }
 }

@@ -34,7 +34,6 @@ if (PHP_VERSION_ID < 80000) libxml_disable_entity_loader(true);
 // Never send errors to clients (path/stack-trace disclosure, corrupts XML output); log instead.
 ini_set("display_errors", 0);
 ini_set("log_errors", 1);
-$_ftr_request_start = microtime(true);
 
 if (!defined('_FF_FTR_MODE')) define('_FF_FTR_MODE', 'full');
 
@@ -206,7 +205,7 @@ debug("Supplied URL: $url");
 // Redirect to hide API key
 // (if in 'full' mode)
 /////////////////////////////////
-if ((_FF_FTR_MODE == 'full') && isset($_REQUEST['key']) && is_string($_REQUEST['key']) && ($key_index = ftr_find_api_key($_REQUEST['key'], $options->api_keys)) !== false) {
+if ((_FF_FTR_MODE == 'full') && isset($_REQUEST['key']) && ($key_index = ftr_find_api_key($_REQUEST['key'], $options->api_keys)) !== false) {
 	if (isset($_REQUEST['key_redirect']) && $_REQUEST['key_redirect'] === '0') {
 		$_REQUEST['hash'] = sha1($_REQUEST['key'].$url);
 		$_REQUEST['key'] = $key_index;
@@ -238,7 +237,7 @@ if (!ini_get('date.timezone') || !@date_default_timezone_set(ini_get('date.timez
 $accept = 'auto';
 if (isset($_REQUEST['accept']) && is_string($_REQUEST['accept']) && in_array(strtolower($_REQUEST['accept']), array('html', 'feed', 'auto'), true)) {
 	$accept = strtolower($_REQUEST['accept']);
-} elseif (isset($_REQUEST['html']) && is_string($_REQUEST['html']) && ($_REQUEST['html'] === '1' || $_REQUEST['html'] === 'true')) {
+} elseif (isset($_REQUEST['html']) && in_array($_REQUEST['html'], array('1', 'true'), true)) {
 	$accept = 'html';
 }
 
@@ -264,7 +263,7 @@ if (isset($_REQUEST['key']) && is_string($_REQUEST['key']) && isset($_REQUEST['h
 	if ($valid_key) $key_index = (int)$_REQUEST['key'];
 }
 // next check for full key (string) passed in request (only simple mode)
-if (!$valid_key && _FF_FTR_MODE === 'simple' && isset($_REQUEST['key']) && is_string($_REQUEST['key'])) {
+if (!$valid_key && _FF_FTR_MODE === 'simple' && isset($_REQUEST['key'])) {
 	$key_index = ftr_find_api_key($_REQUEST['key'], $options->api_keys);
 	if ($key_index !== false) $valid_key = true;
 }
@@ -314,7 +313,7 @@ $max = max(1, $max);
 ///////////////////////////////////////////////
 // Link handling
 ///////////////////////////////////////////////
-if (isset($_REQUEST['links']) && is_string($_REQUEST['links']) && in_array($_REQUEST['links'], array('preserve', 'footnotes', 'remove'), true)) {
+if (isset($_REQUEST['links']) && in_array($_REQUEST['links'], array('preserve', 'footnotes', 'remove'), true)) {
 	$links = $_REQUEST['links'];
 } else {
 	$links = 'preserve';
@@ -324,7 +323,7 @@ if (isset($_REQUEST['links']) && is_string($_REQUEST['links']) && in_array($_REQ
 // Image handling
 ///////////////////////////////////////////////
 $images = true;
-if (isset($_REQUEST['images']) && is_string($_REQUEST['images']) && in_array($_REQUEST['images'], array('0', 'remove'), true)) {
+if (isset($_REQUEST['images']) && in_array($_REQUEST['images'], array('0', 'remove'), true)) {
 	$images = false;
 }
 
@@ -466,7 +465,7 @@ if ($format == 'json' && isset($_REQUEST['callback']) && $_REQUEST['callback'] !
 // Override default HTML parser?
 ///////////////////////////////////////////////
 $parser = null;
-if ($options->allow_parser_override && isset($_REQUEST['parser']) && is_string($_REQUEST['parser']) && in_array($_REQUEST['parser'], $options->allowed_parsers, true)) {
+if ($options->allow_parser_override && isset($_REQUEST['parser']) && in_array($_REQUEST['parser'], $options->allowed_parsers, true)) {
 	$parser = $_REQUEST['parser'];
 }
 
@@ -609,13 +608,13 @@ if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FT
 	// the given HTML (it will always return this HTML)
 	$http = new HumbleHttpAgentDummy($_REQUEST['inputhtml']);
 } else {
-	$_ftr_max_wall = isset($options->max_wall_time) ? max(0, (int)$options->max_wall_time) : 50;
-	$_ftr_deadline = ($_ftr_max_wall > 0) ? ($_ftr_request_start + $_ftr_max_wall) : 0.0;
+	$_max_wall_time = max(0, (int)($options->max_wall_time ?? 50));
 	$_req_options = array(
 		'timeout' => max(1, (int)($options->http_timeout ?? 15)),
-		'low_speed_limit' => isset($options->http_low_speed_limit) ? max(0, (int)$options->http_low_speed_limit) : 1024,
-		'low_speed_time' => isset($options->http_low_speed_time) ? max(0, (int)$options->http_low_speed_time) : 10,
-		'deadline' => $_ftr_deadline,
+		'low_speed_limit' => max(0, (int)($options->http_low_speed_limit ?? 1024)),
+		'low_speed_time' => max(0, (int)($options->http_low_speed_time ?? 10)),
+		// The wall-clock budget runs from the start of this request; 0 disables it.
+		'deadline' => ($_max_wall_time > 0) ? ($_SERVER['REQUEST_TIME_FLOAT'] ?? microtime(true)) + $_max_wall_time : 0.0,
 		'max_response_bytes' => max(1024, (int)($options->max_response_bytes ?? HumbleHttpAgent::MAX_RESPONSE_BYTES)),
 		'max_redirects' => max(0, min(10, (int)($options->max_redirects ?? HumbleHttpAgent::MAX_REDIRECTS))),
 		'max_parallel_requests' => max(1, min(20, (int)($options->max_parallel_requests ?? 5))),
@@ -947,7 +946,7 @@ foreach ($items as $key => $item) {
 				$multi_page_content = array();
 				$_page_base_url = $base_url;
 				while (count($multi_page_urls) < $max_multipage && ($next_page_url = $extractor->getNextPageUrl())) {
-					if (method_exists($http, 'isDeadlineExceeded') && $http->isDeadlineExceeded()) {
+					if ($http->isDeadlineExceeded()) {
 						debug('Request wall-clock deadline reached during multipage traversal');
 						$multi_page_content = array();
 						break;
@@ -1159,12 +1158,8 @@ foreach ($items as $key => $item) {
 	} elseif ($xss_filter) {
 		// filter xss?
 		debug('Filtering HTML to remove XSS');
-		// Drop style/template blocks (including their body text) before htmLawed so denied tags do not leave stray CSS/markup.
-		$_stripped = preg_replace('!<(style|template)\b[^>]*>.*?</\1\s*>!is', '', $html);
-		if ($_stripped !== null) {
-			$html = $_stripped;
-		}
-		unset($_stripped);
+		// htmLawed drops denied tags but keeps their text, so remove style and template blocks whole first.
+		$html = preg_replace('!<(style|template)\b[^>]*>.*?</\1\s*>!is', '', $html) ?? $html;
 		$html = htmLawed::hl($html, array(
 			'safe' => 1,
 			'elements' => '*-style-link-meta-form-input-button-select-textarea-template-noscript-base',
@@ -1405,15 +1400,13 @@ if (!$debug_mode) {
 // HELPER FUNCTIONS
 ///////////////////////////////
 
+/** The index of $candidate in $api_keys, or false. Compares in constant time. */
 function ftr_find_api_key($candidate, array $api_keys) {
-	if (!is_string($candidate) || $candidate === '') return false;
-	$matched = false;
-	foreach ($api_keys as $idx => $secret) {
-		if (is_string($secret) && $secret !== '' && hash_equals($secret, $candidate)) {
-			if ($matched === false) $matched = $idx;
-		}
+	if (!is_string($candidate)) return false;
+	foreach ($api_keys as $index => $key) {
+		if (is_string($key) && $key !== '' && hash_equals($key, $candidate)) return $index;
 	}
-	return $matched;
+	return false;
 }
 
 function ftr_send_cache_headers() {
@@ -1482,7 +1475,7 @@ function get_self_url() {
 	$self = $base.$path.'/makefulltextfeed.php?url='.urlencode($_qs_url);
 
 	// hide API key if we can
-	if (isset($_GET['key']) && is_string($_GET['key']) && ($key_index = ftr_find_api_key($_GET['key'], $options->api_keys)) !== false) {
+	if (isset($_GET['key']) && ($key_index = ftr_find_api_key($_GET['key'], $options->api_keys)) !== false) {
 		$_hash = sha1($_GET['key'].$url);
 		$self .= '&key='.$key_index;
 		$self .= '&hash='.urlencode($_hash);
@@ -1491,25 +1484,15 @@ function get_self_url() {
 		$self .= '&hash='.urlencode($_GET['hash']);
 	}
 	
-	if (isset($_GET['html']) && is_string($_GET['html'])) $self .= '&html='.urlencode($_GET['html']);
-	if (isset($_GET['accept']) && is_string($_GET['accept'])) $self .= '&accept='.urlencode($_GET['accept']);		
 	if (isset($_GET['max']) && is_scalar($_GET['max'])) $self .= '&max='.(int)$_GET['max'];
-	if (isset($_GET['links']) && is_string($_GET['links'])) $self .= '&links='.urlencode($_GET['links']);
-	if (isset($_GET['images']) && is_string($_GET['images'])) $self .= '&images='.urlencode($_GET['images']);
-	if (isset($_GET['exc']) && is_string($_GET['exc'])) $self .= '&exc='.urlencode($_GET['exc']);
-	if (isset($_GET['format']) && is_string($_GET['format'])) $self .= '&format='.urlencode($_GET['format']);
-	if (isset($_GET['callback']) && is_string($_GET['callback'])) $self .= '&callback='.urlencode($_GET['callback']);	
-	if (isset($_GET['l']) && is_string($_GET['l'])) $self .= '&l='.urlencode($_GET['l']);
-	if (isset($_GET['lang']) && is_string($_GET['lang'])) $self .= '&lang='.urlencode($_GET['lang']);
-	if (isset($_GET['xss']) && is_string($_GET['xss'])) $self .= ($_GET['xss'] !== '') ? '&xss='.urlencode($_GET['xss']) : '&xss';
-	if (isset($_GET['use_extracted_title']) && is_string($_GET['use_extracted_title'])) $self .= ($_GET['use_extracted_title'] !== '') ? '&use_extracted_title='.urlencode($_GET['use_extracted_title']) : '&use_extracted_title';
-	if (isset($_GET['use_effective_url']) && is_string($_GET['use_effective_url'])) $self .= ($_GET['use_effective_url'] !== '') ? '&use_effective_url='.urlencode($_GET['use_effective_url']) : '&use_effective_url';
-	if (isset($_GET['content']) && is_string($_GET['content'])) $self .= '&content='.urlencode($_GET['content']);
-	if (isset($_GET['summary']) && is_string($_GET['summary'])) $self .= '&summary='.urlencode($_GET['summary']);
-	if (isset($_GET['debug']) && is_string($_GET['debug'])) $self .= ($_GET['debug'] !== '') ? '&debug='.urlencode($_GET['debug']) : '&debug';
-	if (isset($_GET['parser']) && is_string($_GET['parser'])) $self .= '&parser='.urlencode($_GET['parser']);
-	if (isset($_GET['proxy']) && is_string($_GET['proxy'])) $self .= '&proxy='.urlencode($_GET['proxy']);
-	if (isset($_GET['siteconfig']) && is_string($_GET['siteconfig'])) $self .= '&siteconfig='.urlencode($_GET['siteconfig']);
+	// Pass on the other parameters as given; a flag without a value (e.g. &xss) stays one.
+	$passed_on = array('html', 'accept', 'links', 'images', 'exc', 'format', 'callback', 'l', 'lang', 'xss',
+		'use_extracted_title', 'use_effective_url', 'content', 'summary', 'debug', 'parser', 'proxy', 'siteconfig');
+	foreach ($passed_on as $name) {
+		if (isset($_GET[$name]) && is_string($_GET[$name])) {
+			$self .= '&'.$name.($_GET[$name] === '' ? '' : '='.urlencode($_GET[$name]));
+		}
+	}
 	return $self;
 }
 
@@ -1767,27 +1750,28 @@ function make_absolute_str($base, $url) {
 		return false;
 	}
 }
+
+/**
+ * htmLawed hook_tag: called with ($element, 0) for a closing tag and with the filtered, entity-encoded
+ * attributes for an opening tag. Builds the tag as htmLawed does, except that srcset keeps only plain
+ * http(s) candidates (htmLawed prefixes a disallowed URL with "denied:" instead of removing it).
+ */
 function ftr_sanitize_html_tag($element, $attributes = 0) {
-	if ($attributes === 0) {
-		return "</{$element}>";
-	}
-	static $empty = array('area'=>1, 'br'=>1, 'col'=>1, 'command'=>1, 'embed'=>1, 'hr'=>1, 'img'=>1, 'input'=>1, 'isindex'=>1, 'keygen'=>1, 'link'=>1, 'meta'=>1, 'param'=>1, 'source'=>1, 'track'=>1, 'wbr'=>1);
-	if (is_array($attributes) && isset($attributes['srcset'])) {
-		$decoded = html_entity_decode($attributes['srcset'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-		$clean = Srcset::sanitize($decoded);
-		if ($clean !== '') {
-			$attributes['srcset'] = htmlspecialchars($clean, ENT_QUOTES, 'UTF-8');
+	if (!is_array($attributes)) return "</$element>";
+	static $void = array('area'=>1, 'br'=>1, 'col'=>1, 'command'=>1, 'embed'=>1, 'hr'=>1, 'img'=>1, 'input'=>1, 'isindex'=>1, 'keygen'=>1, 'link'=>1, 'meta'=>1, 'param'=>1, 'source'=>1, 'track'=>1, 'wbr'=>1);
+	if (isset($attributes['srcset'])) {
+		$srcset = Srcset::sanitize(html_entity_decode($attributes['srcset'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+		if ($srcset !== '') {
+			$attributes['srcset'] = htmlspecialchars($srcset, ENT_QUOTES, 'UTF-8');
 		} else {
 			unset($attributes['srcset'], $attributes['sizes']);
 		}
 	}
-	$attrStr = '';
-	if (is_array($attributes)) {
-		foreach ($attributes as $k => $v) {
-			$attrStr .= " {$k}=\"{$v}\"";
-		}
+	$tag = "<$element";
+	foreach ($attributes as $name => $value) {
+		$tag .= " $name=\"$value\"";
 	}
-	return "<{$element}{$attrStr}" . (isset($empty[$element]) ? ' /' : '') . '>';
+	return $tag.(isset($void[$element]) ? ' />' : '>');
 }
 
 function make_html($dom, $inner=false) {
@@ -1905,18 +1889,11 @@ function get_mime_action_info($headers) {
 	return $info;
 }
 
+/** Remove Google Analytics utm_* parameters from $url, keeping the rest of its query and its fragment. */
 function remove_url_cruft($url) {
-	$parts = explode('#', $url, 2);
-	$base_and_query = explode('?', $parts[0], 2);
-	if (count($base_and_query) < 2) return $url;
-	$kept = array();
-	foreach (explode('&', $base_and_query[1]) as $param) {
-		if ($param === '' || preg_match('/^utm_[a-z]+=/i', $param)) continue;
-		$kept[] = $param;
-	}
-	$out = $base_and_query[0] . (!empty($kept) ? '?' . implode('&', $kept) : '');
-	if (isset($parts[1])) $out .= '#' . $parts[1];
-	return $out;
+	if (!preg_match('/^([^?#]*)\?([^#]*)(.*)$/s', $url, $m)) return $url;
+	$params = preg_grep('/^(utm_[a-z]+=|$)/i', explode('&', $m[2]), PREG_GREP_INVERT);
+	return $m[1].($params ? '?'.implode('&', $params) : '').$m[3];
 }
 
 function make_substitutions($string) {

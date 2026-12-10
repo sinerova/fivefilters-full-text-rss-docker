@@ -188,35 +188,44 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertFalse($proxied->validateUrl('file:///etc/passwd'));
     }
 
-    public function testUppercaseSchemeAndWindowSizeOneAndGzipFeaturesWork(): void
+    public function testUppercaseSchemeIsAccepted(): void
+    {
+        $this->assertNotFalse(self::agent()->validateUrl('HTTP://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html'));
+    }
+
+    public function testRequestsAdvertiseGzip(): void
+    {
+        $r = self::agent()->get(self::base() . '/echo-accept-encoding.html');
+        $this->assertIsArray($r);
+        $this->assertStringContainsString('AE=gzip', (string)$r['body']);
+    }
+
+    public function testMetaRefreshInGzippedBodyIsFollowed(): void
+    {
+        $r = self::agent()->get(self::base() . '/gzip-meta-refresh.html');
+        $this->assertIsArray($r);
+        $this->assertStringContainsString('Fixture Article', (string)$r['body']);
+    }
+
+    public function testEmptyGzipBodyOfHeaderOnlyTypeIsNotAFailure(): void
     {
         $agent = self::agent();
-        $this->assertNotFalse($agent->validateUrl('HTTP://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html'));
+        $agent->headerOnlyTypes = array('application/pdf');
+        $r = $agent->get(self::base() . '/gzip-empty.pdf');
+        $this->assertIsArray($r);
+        $this->assertSame(200, $r['status_code']);
+    }
 
-        // Outbound requests advertise gzip encoding.
-        $ae = $agent->get(self::base() . '/echo-accept-encoding.html');
-        $this->assertIsArray($ae);
-        $this->assertStringContainsString('AE=gzip', (string)$ae['body']);
-
-        // Meta-refresh inside a gzipped HTML body is followed.
-        $meta = self::agent()->get(self::base() . '/gzip-meta-refresh.html');
-        $this->assertIsArray($meta);
-        $this->assertStringContainsString('Fixture Article', (string)$meta['body']);
-
-        // Empty body with Content-Encoding: gzip (e.g. HEAD on header-only type) does not falsely fail.
-        $headAgent = self::agent();
-        $headAgent->headerOnlyTypes = array('application/pdf');
-        $pdf = $headAgent->get(self::base() . '/gzip-empty.pdf');
-        $this->assertIsArray($pdf);
-        $this->assertSame(200, $pdf['status_code']);
-
-        // Rolling window with max_parallel_requests=1 handles multiple URLs without RollingCurlException.
-        $seqAgent = new HumbleHttpAgent(array('timeout' => 5, 'max_parallel_requests' => 1), HumbleHttpAgent::METHOD_CURL_MULTI);
-        $u1 = self::base() . '/article.html';
-        $u2 = self::base() . '/nasty.html';
-        $seqAgent->fetchAll(array($u1, $u2));
-        $this->assertSame(200, $seqAgent->get($u1)['status_code']);
-        $this->assertSame(200, $seqAgent->get($u2)['status_code']);
+    public function testWindowOfOneFetchesEveryUrl(): void
+    {
+        $agent = new HumbleHttpAgent(array('timeout' => 5, 'max_parallel_requests' => 1), HumbleHttpAgent::METHOD_CURL_MULTI);
+        $urls = array(self::base() . '/article.html', self::base() . '/nasty.html');
+        $agent->fetchAll($urls);
+        // Read the fetched responses directly: get() would fetch a missing URL again on its own.
+        $requests = self::requestsOf($agent);
+        foreach ($urls as $url) {
+            $this->assertSame(200, $requests[$url]['status_code'] ?? null, $url);
+        }
     }
 
     public function testProxyConnectHeadersAreStrippedInHandleCurlResponse(): void

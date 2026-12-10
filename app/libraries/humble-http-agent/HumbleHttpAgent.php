@@ -2,20 +2,20 @@
 /**
  * Humble HTTP Agent
  * 
- * This class is designed to take advantage of parallel HTTP requests
- * offered by PHP's PECL HTTP extension or the curl_multi_* functions. 
- * For environments which do not have these options, it reverts to standard sequential 
- * requests (using file_get_contents())
- * 
+ * This class fetches URLs in parallel with the curl_multi_* functions.
+ *
  * @version 1.8
  * @date 2017-09-25
- * @see http://devel-m6w6.rhcloud.com/mdref/http
  * @author Keyvan Minoukadeh
  * @copyright 2011-2016 Keyvan Minoukadeh
  * @license http://www.gnu.org/licenses/agpl-3.0.html AGPL v3
  *
- * Changed in this fork (2026-12-02): the file_get_contents() fallback reads the response headers with
- * http_get_last_response_headers(), because PHP 8.6 deprecates the $http_response_header variable.
+ * Changed in this fork:
+ * - 2026-12-08: curl_multi is the only transport (the pecl_http and file_get_contents() paths cannot pin
+ *   resolved addresses, and were removed with their helpers); one rolling window per batch; a wall-clock
+ *   deadline and a low-speed limit for every transfer; gzip is requested and decoded within
+ *   max_response_bytes; CR, LF and NUL are stripped from outbound header values; only the final response's
+ *   headers are kept (no proxy CONNECT or 1xx blocks).
  */
 
 require_once dirname(__FILE__).'/../SafeHttpUrl.php';
@@ -43,10 +43,8 @@ class HumbleHttpAgent
 	protected $maxResponseBytes = self::MAX_RESPONSE_BYTES;
 	protected $deadline = 0.0;
 	protected $cache = null; //TODO
-	protected $httpContext;
 	protected $curlOptions;
 	protected $minimiseMemoryUse = false; //TODO
-	protected $method;
 	protected $cookieJar = array();
 	protected $hostIpCache = array();
 	public $debug = false;
@@ -88,17 +86,13 @@ class HumbleHttpAgent
 		if (!function_exists('curl_multi_init')) {
 			throw new \RuntimeException('cURL multi support is required for HumbleHttpAgent::METHOD_CURL_MULTI.');
 		}
-		$this->method = self::METHOD_CURL_MULTI;
 		require_once(dirname(__FILE__).'/RollingCurl.php');
 
 		$this->requestOptions = array(
 			'timeout' => 15,
-			'connecttimeout' => 10,
-			'dns_cache_timeout' => 300,
 			'low_speed_limit' => 1024,
 			'low_speed_time' => 10,
 			'deadline' => 0.0,
-			'redirect' => 0 // handled manually so every hop passes SafeHttpUrl::resolve()
 		);
 		if (is_array($requestOptions)) {
 			$this->requestOptions = array_merge($this->requestOptions, $requestOptions);
@@ -106,9 +100,7 @@ class HumbleHttpAgent
 		if (isset($this->requestOptions['max_response_bytes'])) {
 			$this->maxResponseBytes = max(1024, (int)$this->requestOptions['max_response_bytes']);
 		}
-		if (isset($this->requestOptions['deadline'])) {
-			$this->deadline = max(0.0, (float)$this->requestOptions['deadline']);
-		}
+		$this->deadline = max(0.0, (float)$this->requestOptions['deadline']);
 		if (isset($this->requestOptions['max_redirects'])) {
 			$this->maxRedirects = max(0, min(10, (int)$this->requestOptions['max_redirects']));
 		} else {
@@ -128,25 +120,15 @@ class HumbleHttpAgent
 			// Always verify TLS certificates (was disabled upstream).
 			CURLOPT_SSL_VERIFYPEER => true,
 			CURLOPT_SSL_VERIFYHOST => 2,
+			// Only plain HTTP(S); never file://, gopher://, etc. on redirect or initial request.
+			CURLOPT_PROTOCOLS_STR => 'http,https',
+			CURLOPT_REDIR_PROTOCOLS_STR => 'http,https',
+			// Abort the transfer when the body outgrows the cap or the request's wall-clock deadline passes.
 			CURLOPT_NOPROGRESS => false,
 			CURLOPT_PROGRESSFUNCTION => function ($resource, $dlTotal, $dlNow) use ($maxBytes) {
-				if ($dlNow > $maxBytes) {
-					return 1;
-				}
-				if ($this->deadline > 0.0 && microtime(true) >= $this->deadline) {
-					return 1;
-				}
-				return 0;
+				return ($dlNow > $maxBytes || $this->isDeadlineExceeded()) ? 1 : 0;
 			},
 		);
-		// Only plain HTTP(S); never file://, gopher://, etc. on redirect or initial request.
-		if (defined('CURLOPT_PROTOCOLS_STR') && defined('CURLOPT_REDIR_PROTOCOLS_STR')) {
-			$this->curlOptions[CURLOPT_PROTOCOLS_STR] = 'http,https';
-			$this->curlOptions[CURLOPT_REDIR_PROTOCOLS_STR] = 'http,https';
-		} else {
-			$this->curlOptions[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
-			$this->curlOptions[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
-		}
 		if ($lowSpeedLimit > 0 && $lowSpeedTime > 0) {
 			$this->curlOptions[CURLOPT_LOW_SPEED_LIMIT] = $lowSpeedLimit;
 			$this->curlOptions[CURLOPT_LOW_SPEED_TIME] = $lowSpeedTime;
@@ -383,28 +365,15 @@ class HumbleHttpAgent
 		}
 	}
 	
-	public function setDeadline($unixTimestamp) {
-		$this->deadline = max(0.0, (float)$unixTimestamp);
-	}
-
 	public function isDeadlineExceeded() {
 		return ($this->deadline > 0.0 && microtime(true) >= $this->deadline);
 	}
 
-	private function sanitizeHeaderValue($value) {
-		return str_replace(array("\r", "\n", "\0"), '', (string)$value);
-	}
-
 	public function fetchAll(array $urls) {
 		// Every entry point (feed items, next/single page links, redirects) funnels through here,
-		// so the SSRF check cannot be skipped by a caller.
-		if ($this->isDeadlineExceeded()) {
-			$this->debug('Request wall-clock deadline exceeded; skipping outbound fetch');
-			$this->redirectQueue = array();
-			$this->deleteCookies();
-			return;
-		}
-		$urls = array_filter($urls, function ($u) { return $this->validateUrl($u) !== false; });
+		// so the SSRF check cannot be skipped by a caller. validateUrl() resolves host names, which
+		// can be slow, so URLs left when the wall-clock deadline passes are dropped unresolved.
+		$urls = array_filter($urls, function ($u) { return !$this->isDeadlineExceeded() && $this->validateUrl($u) !== false; });
 		$this->fetchAllOnce($urls, $isRedirect=false);
 		$redirects = 0;
 		while (!empty($this->redirectQueue) && ++$redirects <= $this->maxRedirects && !$this->isDeadlineExceeded()) {
@@ -419,14 +388,6 @@ class HumbleHttpAgent
 	public function fetchAllOnce(array $urls, $isRedirect=false) {
 		if (!$isRedirect) $urls = array_unique($urls);
 		if (empty($urls)) return;
-		if ($this->isDeadlineExceeded()) {
-			$this->debug('Request wall-clock deadline exceeded; aborting batch');
-			return;
-		}
-
-		if ($this->method !== self::METHOD_CURL_MULTI) {
-			throw new \LogicException('Only METHOD_CURL_MULTI is supported.');
-		}
 
 		$this->debug('Starting parallel fetch (curl_multi_*, rolling window '.$this->maxParallelRequests.' for '.count($urls).' URLs)');
 		$pool = new RollingCurl(array($this, 'handleCurlResponse'));
@@ -452,62 +413,26 @@ class HumbleHttpAgent
 				$_meth = 'GET';
 				unset($this->requests[$orig]['wrongGuess']);
 			}
-			$headers = array();
 
-			// check site config for additional http headers
+			// Site config http_header(...) lines override the defaults. gzip is decoded in get(), within
+			// maxResponseBytes. CR, LF and NUL are stripped so that no value can add a header of its own.
 			$scHeaders = array();
 			if (isset($this->siteConfigBuilder)) {
 				$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
 			}
-
-			// send cookies, if we have any
-			$_cookies = null;
-			if (isset($scHeaders['cookie'])) {
-				$_cookies = $scHeaders['cookie'];
-			} else {
-				$_cookies = $this->getCookies($orig, $req_url);
-			}
-			$_cookies = ($_cookies !== null) ? $this->sanitizeHeaderValue($_cookies) : '';
-			if ($_cookies !== '') {
-				$this->debug("......sending cookies: $_cookies");
-				$headers[] = 'Cookie: '.$_cookies;
-			}
-
-			// send user agent
-			$_ua = null;
-			if (isset($scHeaders['user-agent'])) {
-				$_ua = $scHeaders['user-agent'];
-			} else {
-				$_ua = $this->getUserAgent($req_url, true);
-				$_ua = $_ua['User-Agent'];
-			}
-			$_ua = ($_ua !== null) ? $this->sanitizeHeaderValue($_ua) : '';
-			if ($_ua !== '') {
-				$this->debug("......user-agent set to: $_ua");
-				$headers[] = 'User-Agent: '.$_ua;
-			}
-
-			// add referer for picky sites
-			$_referer = null;
-			if (isset($scHeaders['referer'])) {
-				$_referer = $scHeaders['referer'];
-			} else {
-				$_referer = $this->referer;
-			}
-			$_referer = ($_referer !== null) ? $this->sanitizeHeaderValue($_referer) : '';
-			if ($_referer !== '') {
-				$this->debug("......referer set to: $_referer");
-				$headers[] = 'Referer: '.$_referer;
-			}
-
-			// Request gzip compression over the wire (decompressed with strict size cap in get()/meta check).
-			if (isset($scHeaders['accept-encoding'])) {
-				$_ae = $this->sanitizeHeaderValue($scHeaders['accept-encoding']);
-				if ($_ae !== '') {
-					$headers[] = 'Accept-Encoding: '.$_ae;
+			$headerValues = array(
+				'Cookie' => $scHeaders['cookie'] ?? $this->getCookies($orig, $req_url),
+				'User-Agent' => $scHeaders['user-agent'] ?? $this->getUserAgent($req_url, true)['User-Agent'],
+				'Referer' => $scHeaders['referer'] ?? $this->referer, // for picky sites
+				'Accept-Encoding' => $scHeaders['accept-encoding'] ?? 'gzip',
+			);
+			$headers = array();
+			foreach ($headerValues as $name => $value) {
+				$value = str_replace(array("\r", "\n", "\0"), '', (string)$value);
+				if ($value !== '') {
+					$this->debug("......$name: $value");
+					$headers[] = "$name: $value";
 				}
-			} else {
-				$headers[] = 'Accept-Encoding: gzip';
 			}
 
 			$target = SafeHttpUrl::resolve($req_url, $this->hostIpCache);
@@ -517,21 +442,21 @@ class HumbleHttpAgent
 			}
 			$reqCurlOptions = $this->curlOptions;
 			if ($this->deadline > 0.0) {
+				// No transfer may start after, or outlast, the request's wall-clock deadline.
 				$remaining = $this->deadline - microtime(true);
 				if ($remaining <= 0.0) {
-					$this->debug('Request wall-clock deadline exceeded while queuing batch');
+					$this->debug('Request wall-clock deadline exceeded; not queuing the rest of the batch');
 					break;
 				}
-				$remSec = max(1, (int)ceil($remaining));
-				$reqCurlOptions[CURLOPT_TIMEOUT] = min($reqCurlOptions[CURLOPT_TIMEOUT], $remSec);
-				$reqCurlOptions[CURLOPT_CONNECTTIMEOUT] = min($reqCurlOptions[CURLOPT_CONNECTTIMEOUT], $remSec);
+				$secondsLeft = max(1, (int)ceil($remaining));
+				$reqCurlOptions[CURLOPT_TIMEOUT] = min($reqCurlOptions[CURLOPT_TIMEOUT], $secondsLeft);
+				$reqCurlOptions[CURLOPT_CONNECTTIMEOUT] = min($reqCurlOptions[CURLOPT_CONNECTTIMEOUT], $secondsLeft);
 			}
 			// Pin the connection to all validated addresses (defeats DNS rebinding, keeps dual-stack fallback).
 			$reqCurlOptions[CURLOPT_RESOLVE] = array(SafeHttpUrl::formatResolveEntry($target));
 			$httpRequest = new RollingCurlRequest($req_url, $_meth, null, $headers, $reqCurlOptions);
 			$httpRequest->set_original_url($orig);
-			$this->requests[$orig] = array('headers'=>null, 'body'=>null, 'httpRequest'=>$httpRequest);
-			$this->requests[$orig]['original_url'] = $orig;
+			$this->requests[$orig] = array('headers'=>null, 'body'=>null);
 			$pool->add($httpRequest);
 			$dispatched[$orig] = $url;
 		}
@@ -573,27 +498,19 @@ class HumbleHttpAgent
 					$this->redirectQueue[$orig] = $this->requests[$orig]['effective_url'];
 				} elseif (strpos($this->requests[$orig]['effective_url'], '_escaped_fragment_') === false) {
 					// check for <meta http-equiv="refresh"> and <meta name='fragment' content='!'/>
-					if (isset($this->requests[$orig]['body']) && $this->requests[$orig]['body'] !== '') {
-						$_html_sample = $this->requests[$orig]['body'];
-						if (preg_match('/^Content-Encoding:\s*(?:gzip|x-gzip)\b/im', $this->requests[$orig]['headers'])) {
-							$_decoded = @gzdecode($_html_sample, $this->maxResponseBytes);
-							if ($_decoded === false || strlen($_decoded) > $this->maxResponseBytes) {
-								$_html_sample = '';
-							} else {
-								$_html_sample = $_decoded;
-							}
-							unset($_decoded);
+					$html = (string)$this->requests[$orig]['body'];
+					if ($html !== '' && self::isGzipped($this->requests[$orig]['headers'])) {
+						$decoded = $this->gunzip($html);
+						$html = ($decoded === false) ? '' : $decoded;
+					}
+					if ($html !== '') {
+						$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($html, 0, 150000));
+						if ($redirectURL && $this->validateUrl($redirectURL)) {
+							$this->redirectQueue[$orig] = $redirectURL;
 						}
-						if ($_html_sample !== '') {
-							$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($_html_sample, 0, 150000));
-							if ($redirectURL && $this->validateUrl($redirectURL)) {
-								$this->redirectQueue[$orig] = $redirectURL;
-							}
-						}
-						unset($_html_sample);
 					}
 				}
-				unset($this->requests[$orig]['httpRequest'], $this->requests[$orig]['method']);
+				unset($this->requests[$orig]['method']);
 			}
 		}
 	}
@@ -613,35 +530,16 @@ class HumbleHttpAgent
 			$this->requests[$orig]['status_code'] = 0;
 			return;
 		}
-		$rawHeaders = substr($response, 0, $headerSize);
-		// Strip proxy tunnel headers (e.g. "HTTP/1.1 200 Connection established") and 1xx interim responses
-		// so downstream header parsers, CookieJar, and SimplePie see only the final response headers.
-		while (preg_match('/^HTTP\/\d(?:\.\d)?\s+(?:1\d\d|200\s+Connection\s+established)\b.*?\r?\n\r?\n(?=HTTP\/)/is', $rawHeaders, $hm)) {
-			$rawHeaders = substr($rawHeaders, strlen($hm[0]));
-		}
-		$this->requests[$orig]['headers'] = $rawHeaders;
+		// Keep only the final response's header block: curl also returns a proxy's CONNECT response and any
+		// 1xx interim responses, which header parsers, CookieJar and SimplePie must not see.
+		$headerBlocks = preg_split('/\r?\n\r?\n(?=HTTP\/)/i', substr($response, 0, $headerSize));
+		$this->requests[$orig]['headers'] = end($headerBlocks);
 		$this->requests[$orig]['body'] = substr($response, $headerSize);
 		$this->requests[$orig]['method'] = $request->method;
 		$this->requests[$orig]['effective_url'] = $info['url'];
 		$this->requests[$orig]['status_code'] = (int)$info['http_code'];
 		if (preg_match('/^Location:(.*?)$/mi', $this->requests[$orig]['headers'], $match)) {
 			$this->requests[$orig]['location'] =  trim($match[1]);
-		}
-	}
-	
-	protected function headersToString(array $headers, $associative=true) {
-		if (!$associative) {
-			return implode("\n", $headers);
-		} else {
-			$str = '';
-			foreach ($headers as $key => $val) {
-				if (is_array($val)) {
-					foreach ($val as $v) $str .= "$key: $v\n";
-				} else {
-					$str .= "$key: $val\n";
-				}
-			}
-			return rtrim($str);
 		}
 	}
 	
@@ -679,10 +577,10 @@ class HumbleHttpAgent
 			unset($this->requests[$url]);
 			return false;
 		}
-		if ($gzdecode && $response && isset($response['headers']) && preg_match('/^Content-Encoding:\s*(?:gzip|x-gzip)\b/im', $response['headers'])) {
+		if ($gzdecode && $response && isset($response['headers']) && self::isGzipped($response['headers'])) {
 			if ($response['body'] !== '') {
-				$decoded = @gzdecode($response['body'], $maxBytes);
-				if ($decoded === false || strlen($decoded) > $maxBytes) {
+				$decoded = $this->gunzip($response['body']);
+				if ($decoded === false) {
 					$this->debug('Failed to gunzip response body or decompressed size exceeded limit');
 					unset($this->requests[$url]);
 					return false;
@@ -700,7 +598,17 @@ class HumbleHttpAgent
 	public function parallelSupport() {
 		return function_exists('curl_multi_init');
 	}
-	
+
+	private static function isGzipped($headers) {
+		return preg_match('/^Content-Encoding:\s*(?:gzip|x-gzip)\b/im', $headers) === 1;
+	}
+
+	/** The decoded body, or false if it is not gzip or decodes to more than maxResponseBytes. */
+	private function gunzip($body) {
+		$decoded = @gzdecode($body, $this->maxResponseBytes);
+		return ($decoded === false || strlen($decoded) > $this->maxResponseBytes) ? false : $decoded;
+	}
+
 	private function headerOnlyType($headers) {
 		if (preg_match('!^Content-Type:\s*(([a-z-]+)/([^;\r\n ]+))!im', $headers, $match)) {
 			// look for full mime type (e.g. image/jpeg) or just type (e.g. image)

@@ -83,10 +83,14 @@ class HumbleHttpAgentDummy
 		}
 	}
 	
+	public function isDeadlineExceeded() {
+		return false;
+	}
+
 	public function fetchAll(array $urls) {
 		return;
 	}
-	
+
 	// fetch all URLs without following redirects
 	public function fetchAllOnce(array $urls, $isRedirect=false) {
 		return;
