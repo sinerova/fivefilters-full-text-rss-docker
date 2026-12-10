@@ -11,8 +11,9 @@ final class SrcsetTest extends TestCase
     #[DataProvider('cases')]
     public function testAbsolutize(string $in, string $expected): void
     {
-        $base = new \SimplePie\IRI('https://example.com/blog/post/');
+        $base = 'https://example.com/blog/post/';
         $this->assertSame($expected, Srcset::absolutize($in, $base));
+        $this->assertSame($expected, Srcset::absolutize($in, Uri\WhatWg\Url::parse($base)));
     }
 
     public static function cases(): array

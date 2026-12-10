@@ -20,7 +20,7 @@ php/
     BUILD-INFO.txt with the configure command and who compiled PHP ("Build Provider"). When the
     Dockerfile of https://github.com/sinerova/fivefilters-full-text-rss-docker compiled it (without
     GNU Readline), that Dockerfile is here too: its php-build stage is the
-    build script. The sodium and tidy extensions were compiled from the same archive; OPcache is part of the PHP binary.
+    build script. The sodium extension was compiled from the same archive; OPcache is part of the PHP binary.
 
 SHA256SUMS
     The SHA-256 checksum of every other file here. Check them with "sha256sum -c SHA256SUMS".

@@ -14,23 +14,10 @@
 
 class ContentExtractor
 {
-	protected static $tidy_config = array(
-				 'clean' => false, // can't preserve wbr tabs if this is set to true
-				 'output-xhtml' => true,
-				 'logical-emphasis' => true,
-				 'show-body-only' => false,
-				 'new-blocklevel-tags' => 'article aside footer header hgroup menu nav section details datagrid',
-				 'new-inline-tags' => 'mark time meter progress data wbr',
-				 'wrap' => 0,
-				 'drop-empty-paras' => true,
-				 'drop-proprietary-attributes' => false,
-				 'enclose-text' => true,
-				 'enclose-block-text' => true,
-				 'merge-divs' => true,
-				 'merge-spans' => true,
-				 'char-encoding' => 'utf8',
-				 'hide-comments' => true
-				 );
+	/** The Open Graph properties and Twitter Card names read from <head> (the first of each). */
+	const OPENGRAPH = array('og:title'=>1, 'og:type'=>1, 'og:url'=>1, 'og:image'=>1, 'og:description'=>1);
+	// TODO: add more Twitter Card elements, but multiple colons, e.g. twitter:site:id cause problems for RSS validation (namespace). For the others, maybe only return in JSON output
+	const TWITTER_CARD = array('twitter:card'=>1, 'twitter:site'=>1, 'twitter:creator'=>1, 'twitter:description'=>1, 'twitter:title'=>1, 'twitter:image'=>1);
 	protected $html;
 	protected $config;
 	protected $userSubmittedConfig;
@@ -50,6 +37,7 @@ class ContentExtractor
 	public $fingerprints = array();
 	public $stripImages = false;
 	public $readability;
+	private $parsed = null; // array($html, $parser, Readability) from parse()
 	public $debug = false;
 	public $debugVerbose = false;
 
@@ -136,11 +124,42 @@ class ContentExtractor
 		return $config;
 	}
 	
+	/** The parser for pages with site config $config: &parser=, else the site config's, else the default. */
+	public function parserFor(SiteConfig $config) {
+		// from querystring: &parser=xxx, or from site config file: parser: xxx
+		$parser = $this->parserOverride ? $this->parserOverride : $config->parser();
+		// for backword compatibility...
+		if ($parser == 'html5lib') $parser = 'html5php';
+		if (!in_array($parser, $this->allowedParsers)) {
+			$this->debug("HTML parser $parser not listed, using ".$this->defaultParser." instead");
+			$parser = $this->defaultParser;
+		}
+		return $parser;
+	}
+
+	/**
+	 * Parse $html as process() would for a page with site config $config, for a look at the page before
+	 * process() is called (get_single_page() in makefulltextfeed.php). process() takes this parse over if it
+	 * gets the same HTML, rather than parsing it again.
+	 */
+	public function parse($html, $url, SiteConfig $config) {
+		$parser = $this->parserFor($config);
+		$readability = new Readability($html, $url, $parser);
+		$this->parsed = array($html, $parser, $readability);
+		return $readability;
+	}
+
+	/** Evaluates an XPath expression (a site config's can be invalid, on which Dom\XPath throws). @return mixed false if invalid */
+	public static function evaluate(Dom\XPath $xpath, $expression, ?Dom\Node $context=null) {
+		try {
+			return @$xpath->evaluate($expression, $context);
+		} catch (Error $e) {
+			return false;
+		}
+	}
+
 	// returns true on success, false on failure
-	// $smart_tidy indicates that if tidy is used and no results are produced, we will
-	// try again without it. Tidy helps us deal with PHP's patchy HTML parsing most of the time
-	// but it has problems of its own which we try to avoid with this option.
-	public function process($html, $url, $smart_tidy=true) {
+	public function process($html, $url) {
 		$this->reset();
 		// use user submitted config and merge it with regular one
 		if (isset($this->userSubmittedConfig)) {
@@ -166,66 +185,32 @@ class ContentExtractor
 		}
 		
 		// load and parse html
-		if ($this->parserOverride) {
-			// from querystring: &parser=xxx
-			$_parser = $this->parserOverride;
-		} else {
-			// from site config file: parser: xxx
-			$_parser = $this->config->parser();
-		}
-		// for backword compatibility...
-		if ($_parser == 'html5lib') $_parser = 'html5php';
-		if (!in_array($_parser, $this->allowedParsers)) {
-			$this->debug("HTML parser $_parser not listed, using ".$this->defaultParser." instead");
-			$_parser = $this->defaultParser;
-		}
-		// Full-Text RSS 3.7...
-		if (class_exists('Layershifter\Gumbo\Parser')) {
-			$this->debug("Gumbo PHP extension will be used for HTML parsing");
-			$_parser = 'gumbo'; // fast HTML5 parser
-		}
-
-		// use tidy (if it exists)?
-		// This fixes problems with some sites which would otherwise
-		// trouble DOMDocument's HTML parsing. (Although sometimes it
-		// makes matters worse, which is why you can override it in site config files.)
-		$tidied = false;
-		if ($this->config->tidy() && function_exists('tidy_parse_string') && $smart_tidy) {
-			// if we're using HTML5 parser and no explicit tidy declaration in site config file
-			// we'll skip tidy
-			if (($_parser == 'gumbo' || $_parser == 'html5php') && ($this->config->tidy === null)) {
-				// No Tidy
-			} else {
-				$this->debug('Using Tidy');
-				$tidy = tidy_parse_string($html, self::$tidy_config, 'UTF8');
-				if (tidy_clean_repair($tidy)) {
-					$original_html = $html;
-					$tidied = true;
-					$html = $tidy->value;
-				}
-				unset($tidy);
-			}
-		}
-		
+		$_parser = $this->parserFor($this->config);
 		$this->debug("Attempting to parse HTML with $_parser");
-		$this->readability = new Readability($html, $url, $_parser);
+		if ($this->parsed !== null && $this->parsed[0] === $html && $this->parsed[1] === $_parser) {
+			$this->readability = $this->parsed[2];
+		} else {
+			$this->readability = new Readability($html, $url, $_parser);
+		}
+		$this->parsed = null;
+		$dom = $this->readability->dom;
 		
 		// we use xpath to find elements in the given HTML document
 		// see http://en.wikipedia.org/wiki/XPath_1.0
-		$xpath = new DOMXPath($this->readability->dom);
+		$xpath = new Dom\XPath($dom);
 
 		// try to get next page link
 		foreach ($this->config->next_page_link as $pattern) {
-			$elems = @$xpath->evaluate($pattern, $this->readability->dom);
+			$elems = self::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
 				$this->nextPageUrl = trim($elems);
 				break;
-			} elseif ($elems instanceof DOMNodeList && $elems->length > 0) {
+			} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				foreach ($elems as $item) {
-					if ($item instanceof DOMElement && $item->hasAttribute('href')) {
+					if ($item instanceof Dom\Element && $item->hasAttribute('href')) {
 						$this->nextPageUrl = $item->getAttribute('href');
 						break 2;
-					} elseif ($item instanceof DOMAttr && $item->value) {
+					} elseif ($item instanceof Dom\Attr && $item->value) {
 						$this->nextPageUrl = $item->value;
 						break 2;
 					}
@@ -235,8 +220,8 @@ class ContentExtractor
 		
 		// check if this is a native ad
 		foreach ($this->config->native_ad_clue as $pattern) {
-			$elems = @$xpath->evaluate($pattern, $this->readability->dom);
-			if ($elems instanceof DOMNodeList && $elems->length > 0) {
+			$elems = self::evaluate($xpath, $pattern);
+			if ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				$this->nativeAd = true;
 				break;
 			}
@@ -245,22 +230,18 @@ class ContentExtractor
 		// try to get title
 		foreach ($this->config->title as $pattern) {
 			// $this->debug("Trying $pattern");
-			$elems = @$xpath->evaluate($pattern, $this->readability->dom);
+			$elems = self::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
 				$this->title = trim($elems);
 				$this->debug('Title expression evaluated as string: '.$this->title);
 				$this->debug("...XPath match: $pattern");
 				break;
-			} elseif ($elems instanceof DOMNodeList && $elems->length > 0) {
+			} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				$this->title = $elems->item(0)->textContent;
 				$this->debug('Title matched: '.$this->title);
 				$this->debug("...XPath match: $pattern");
-				// remove title from document
-				try {
-					@$elems->item(0)->parentNode->removeChild($elems->item(0));
-				} catch (DOMException $e) {
-					// do nothing
-				}
+				// remove title from document (unless it is in an attribute)
+				if (!($elems->item(0) instanceof Dom\Attr)) self::remove($elems->item(0));
 				break;
 			}
 		}
@@ -268,7 +249,7 @@ class ContentExtractor
 		// try to get author (if it hasn't already been set)
 		if (empty($this->author)) {
 			foreach ($this->config->author as $pattern) {
-				$elems = @$xpath->evaluate($pattern, $this->readability->dom);
+				$elems = self::evaluate($xpath, $pattern);
 				if (is_string($elems)) {
 					if (trim($elems) != '') {
 						$this->author[] = trim($elems);
@@ -276,7 +257,7 @@ class ContentExtractor
 						$this->debug("...XPath match: $pattern");
 						break;
 					}
-				} elseif ($elems instanceof DOMNodeList && $elems->length > 0) {
+				} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
 					foreach ($elems as $elem) {
 						if (!isset($elem->parentNode)) continue;
 						$this->author[] = trim($elem->textContent);
@@ -290,69 +271,47 @@ class ContentExtractor
 			}
 		}
 		
-		// try to get language
-		$_lang_xpath = array('//html[@lang]/@lang', '//meta[@name="DC.language"]/@content');
-		foreach ($_lang_xpath as $pattern) {
-			$elems = @$xpath->evaluate($pattern, $this->readability->dom);
-			if (is_string($elems)) {
-				if (trim($elems) != '') {
-					$this->language = trim($elems);
-					$this->debug('Language matched: '.$this->language);
-					break;
+		// try to get language: <html lang>, else the last <meta name="DC.language">
+		$this->language = trim((string)$dom->documentElement?->getAttribute('lang'));
+		if ($this->language === '') {
+			foreach ($dom->getElementsByTagName('meta') as $meta) {
+				if ($meta->getAttribute('name') === 'DC.language' && $meta->hasAttribute('content')) {
+					$this->language = trim($meta->getAttribute('content'));
 				}
-			} elseif ($elems instanceof DOMNodeList && $elems->length > 0) {
-				foreach ($elems as $elem) {
-					if (!isset($elem->parentNode)) continue;
-					$this->language = trim($elem->textContent);
-					$this->debug('Language matched: '.$this->language);					
-				}
-				if ($this->language) break;
 			}
 		}
-
-		// try to get open graph elements
-		$elems = @$xpath->query("//head//meta[@property='og:title' or @property='og:type' or @property='og:url' or @property='og:image' or @property='og:description']", $this->readability->dom);
-		// check for matches
-		if ($elems && $elems->length > 0) {
-			$this->debug('Extracting Open Graph elements');
-			foreach ($elems as $elem) {
-				if ($elem->hasAttribute('content')) {
-					$_prop = strtolower($elem->getAttribute('property'));
-					$_val = $elem->getAttribute('content');
-					// currently one of each is returned, so we keep the first one
-					if (!isset($this->opengraph[$_prop])) {
-						$this->opengraph[$_prop] = $_val;
-					}
-				}
-			}
-			unset($_prop, $_val);
+		if ($this->language !== '') {
+			$this->debug('Language matched: '.$this->language);
+		} else {
+			$this->language = null;
 		}
 
-		// try to get Twitter Card elements
-		// TODO: add more, but multiple colons, e.g. twitter:site:id cause problems for RSS validation (namespace). For the others, maybe only return in JSON output
-		$elems = @$xpath->query("//head//meta[@name='twitter:card' or @name='twitter:site' or @name='twitter:creator' or @name='twitter:description' or @name='twitter:title' or @name='twitter:image']", $this->readability->dom);
-		// check for matches
-		if ($elems && $elems->length > 0) {
-			$this->debug('Extracting Twiter Card elements');
-			foreach ($elems as $elem) {
-				if ($elem->hasAttribute('content')) {
-					$_prop = strtolower($elem->getAttribute('name'));
-					$_val = $elem->getAttribute('content');
-					// currently one of each is returned, so we keep the first one
-					if (!isset($this->twitterCard[$_prop])) {
-						$this->twitterCard[$_prop] = $_val;
-					}
+		// try to get Open Graph and Twitter Card elements
+		$_head = $dom->getElementsByTagName('head')->item(0);
+		if ($_head !== null) {
+			foreach ($_head->getElementsByTagName('meta') as $meta) {
+				if (!$meta->hasAttribute('content')) continue;
+				$_prop = (string)$meta->getAttribute('property');
+				$_name = (string)$meta->getAttribute('name');
+				if (isset(self::OPENGRAPH[$_prop]) && !isset($this->opengraph[$_prop])) {
+					$this->opengraph[$_prop] = $meta->getAttribute('content');
+				}
+				if (isset(self::TWITTER_CARD[$_name]) && !isset($this->twitterCard[$_name])) {
+					$this->twitterCard[$_name] = $meta->getAttribute('content');
 				}
 			}
-			unset($_prop, $_val);
-		}		
+			if ($this->opengraph) $this->debug('Extracting Open Graph elements');
+			if ($this->twitterCard) $this->debug('Extracting Twiter Card elements');
+			unset($_prop, $_name);
+		}
+		unset($_head);
 
 		// try to get date
 		foreach ($this->config->date as $pattern) {
-			$elems = @$xpath->evaluate($pattern, $this->readability->dom);
+			$elems = self::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
 				$this->date = strtotime(trim($elems, "; \t\n\r\0\x0B"));				
-			} elseif ($elems instanceof DOMNodeList && $elems->length > 0) {
+			} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				$this->date = $elems->item(0)->textContent;
 				$this->date = strtotime(trim($this->date, "; \t\n\r\0\x0B"));
 				// remove date from document
@@ -369,80 +328,40 @@ class ContentExtractor
 
 		// strip elements (using xpath expressions)
 		foreach ($this->config->strip as $pattern) {
-			$elems = @$xpath->query($pattern, $this->readability->dom);
+			$elems = self::evaluate($xpath, $pattern);
 			// check for matches
-			if ($elems && $elems->length > 0) {
+			if ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				$this->debug('Stripping '.$elems->length.' elements (strip: '.$pattern.')');
-				for ($i=$elems->length-1; $i >= 0; $i--) {
-					if ($elems->item($i)->parentNode) {
-						if ($elems->item($i) instanceof DOMAttr) {
-							$elems->item($i)->parentNode->removeAttributeNode($elems->item($i));
-						} else {
-							$elems->item($i)->parentNode->removeChild($elems->item($i));
-						}
-					}
-				}
-			}
-		}
-		
-		// strip elements (using id and class attribute values)
-		foreach ($this->config->strip_id_or_class as $string) {
-			$string = strtr($string, array("'"=>'', '"'=>''));
-			$elems = @$xpath->query("//*[contains(@class, '$string') or contains(@id, '$string')]", $this->readability->dom);
-			// check for matches
-			if ($elems && $elems->length > 0) {
-				$this->debug('Stripping '.$elems->length.' elements (strip_id_or_class: '.$string.')');
-				for ($i=$elems->length-1; $i >= 0; $i--) {
-					$elems->item($i)->parentNode->removeChild($elems->item($i));
-				}
-			}
-		}
-		
-		// strip images (using src attribute values)
-		foreach ($this->config->strip_image_src as $string) {
-			$string = strtr($string, array("'"=>'', '"'=>''));
-			$elems = @$xpath->query("//img[contains(@src, '$string')]", $this->readability->dom);
-			// check for matches
-			if ($elems && $elems->length > 0) {
-				$this->debug('Stripping '.$elems->length.' elements (strip_image_src: '.$string.')');
-				for ($i=$elems->length-1; $i >= 0; $i--) {
-					$elems->item($i)->parentNode->removeChild($elems->item($i));
-				}
+				foreach ($elems as $elem) self::remove($elem);
 			}
 		}
 
-		// strip elements using Readability.com and Instapaper.com ignore class names
-		// .entry-unrelated and .instapaper_ignore
-		// See https://www.readability.com/publishers/guidelines/#view-plainGuidelines
-		// and http://blog.instapaper.com/post/730281947
-		$elems = @$xpath->query("//*[contains(concat(' ',normalize-space(@class),' '),' entry-unrelated ') or contains(concat(' ',normalize-space(@class),' '),' instapaper_ignore ')]", $this->readability->dom);
-		// check for matches
-		if ($elems && $elems->length > 0) {
-			$this->debug('Stripping '.$elems->length.' .entry-unrelated,.instapaper_ignore elements');
-			for ($i=$elems->length-1; $i >= 0; $i--) {
-				$elems->item($i)->parentNode->removeChild($elems->item($i));
-			}
-		}
-		
-		// strip elements that contain style="display: none;"
-		$elems = @$xpath->query("//*[contains(@style,'display:none')]", $this->readability->dom);
-		// check for matches
-		if ($elems && $elems->length > 0) {
-			$this->debug('Stripping '.$elems->length.' elements with inline display:none style');
-			for ($i=$elems->length-1; $i >= 0; $i--) {
-				$elems->item($i)->parentNode->removeChild($elems->item($i));
-			}
+		// One walk over the document finds the elements to strip below, and those that the detection further
+		// down looks at (each step skips those that an earlier one removed or moved, as a query would).
+		$marked = $this->findMarkedElements($dom);
+
+		// strip elements using id and class attribute values (strip_id_or_class), images using src attribute values
+		// (strip_image_src), elements with Readability.com's and Instapaper.com's ignore class names
+		// .entry-unrelated and .instapaper_ignore (see https://www.readability.com/publishers/guidelines/#view-plainGuidelines
+		// and http://blog.instapaper.com/post/730281947), and elements that contain style="display: none;".
+		// Rules go in that order, each counting what is left of the document when it starts (as one query each did).
+		foreach ($marked['strip'] as $rule => $elems) {
+			$elems = self::connected($elems);
+			if (!$elems) continue;
+			$this->debug('Stripping '.count($elems).' '.$rule);
+			foreach ($elems as $elem) $elem->remove();
 		}
 
 		// strip empty a elements
-		$elems = $xpath->query("//a[not(./*) and normalize-space(.)='']", $this->readability->dom);
-		// check for matches
-		if ($elems && $elems->length > 0) {
-			$this->debug('Stripping '.$elems->length.' empty a elements');
-			for ($i=$elems->length-1; $i >= 0; $i--) {
-				$elems->item($i)->parentNode->removeChild($elems->item($i));
+		$_count = 0;
+		foreach (iterator_to_array($dom->getElementsByTagName('a')) as $a) {
+			if ($a->firstElementChild === null && trim($a->textContent, " \t\n\r") === '') {
+				$a->remove();
+				$_count++;
 			}
 		}
+		if ($_count > 0) $this->debug('Stripping '.$_count.' empty a elements');
+		unset($_count);
 
 		// Relative srcset URLs are no longer stripped here (3.8 behaviour): since 3.9.5 they are
 		// rewritten to absolute form together with src (see make_absolute() in makefulltextfeed.php).
@@ -450,9 +369,9 @@ class ContentExtractor
 
 		// try to get body
 		foreach ($this->config->body as $pattern) {
-			$elems = @$xpath->query($pattern, $this->readability->dom);
+			$elems = self::evaluate($xpath, $pattern);
 			// check for matches
-			if ($elems && $elems->length > 0) {
+			if ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				$this->debug('Body matched');
 				$this->debug("...XPath match: $pattern");
 				if ($elems->length == 1) {				
@@ -464,29 +383,9 @@ class ContentExtractor
 					}
 					break;
 				} else {
-					$this->body = $this->readability->dom->createElement('div');
+					$this->body = $this->readability->createElement('div');
 					$this->debug($elems->length.' body elems found');
-					foreach ($elems as $elem) {
-						if (!isset($elem->parentNode)) continue;
-						$isDescendant = false;
-						foreach ($this->body->childNodes as $parent) {
-							if ($this->isDescendant($parent, $elem)) {
-								$isDescendant = true;
-								break;
-							}
-						}
-						if ($isDescendant) {
-							$this->debug('...element is child of another body element, skipping.');
-						} else {
-							// prune (clean up elements that may not be content)
-							if ($this->config->prune()) {
-								$this->debug('Pruning content');
-								$this->readability->prepArticle($elem);
-							}
-							$this->debug('...element added to body');
-							$this->body->appendChild($elem);
-						}
-					}
+					$this->appendBodyElements($elems, '...element is child of another body element, skipping.', '...element added to body');
 					if ($this->body->hasChildNodes()) break;
 				}
 			}
@@ -522,30 +421,29 @@ class ContentExtractor
 		// check for hNews
 		if ($detect_title || $detect_body) {
 			// check for hentry
-			$elems = @$xpath->query("//*[contains(concat(' ',normalize-space(@class),' '),' hentry ')]", $this->readability->dom);
-			if ($elems && $elems->length > 0) {
+			$hentry = self::connected($marked['hentry'])[0] ?? null;
+			if ($hentry !== null) {
 				$this->debug('hNews: found hentry');
-				$hentry = $elems->item(0);
 				
 				if ($detect_title) {
 					// check for entry-title
-					$elems = @$xpath->query(".//*[contains(concat(' ',normalize-space(@class),' '),' entry-title ')]", $hentry);
-					if ($elems && $elems->length > 0) {
-						$this->title = $elems->item(0)->textContent;
+					$elem = self::select($hentry, fn($e) => self::hasToken($e->getAttribute('class'), 'entry-title'), true);
+					if ($elem !== null) {
+						$this->title = $elem->textContent;
 						$this->debug('hNews: found entry-title: '.$this->title);
 						// remove title from document
-						$elems->item(0)->parentNode->removeChild($elems->item(0));
+						$elem->remove();
 						$detect_title = false;
 					}
 				}
 				
 				if ($detect_date) {
 					// check for time element with pubdate attribute
-					$elems = @$xpath->query(".//time[@pubdate or @pubDate] | .//abbr[contains(concat(' ',normalize-space(@class),' '),' published ')]", $hentry);
-					if ($elems && $elems->length > 0) {
-						$this->date = strtotime(trim($elems->item(0)->textContent));
+					$elem = self::select($hentry, fn($e) => ($e->localName === 'time' && $e->hasAttribute('pubdate')) || ($e->localName === 'abbr' && self::hasToken($e->getAttribute('class'), 'published')), true);
+					if ($elem !== null) {
+						$this->date = strtotime(trim($elem->textContent));
 						// remove date from document
-						//$elems->item(0)->parentNode->removeChild($elems->item(0));
+						//$elem->remove();
 						if ($this->date) {
 							$this->debug('hNews: found publication date: '.date('Y-m-d H:i:s', $this->date));
 							$detect_date = false;
@@ -557,11 +455,10 @@ class ContentExtractor
 
 				if ($detect_author) {
 					// check for time element with pubdate attribute
-					$elems = @$xpath->query(".//*[contains(concat(' ',normalize-space(@class),' '),' vcard ') and (contains(concat(' ',normalize-space(@class),' '),' author ') or contains(concat(' ',normalize-space(@class),' '),' byline '))]", $hentry);
-					if ($elems && $elems->length > 0) {
-						$author = $elems->item(0);
-						$fn = @$xpath->query(".//*[contains(concat(' ',normalize-space(@class),' '),' fn ')]", $author);
-						if ($fn && $fn->length > 0) {
+					$author = self::select($hentry, fn($e) => self::hasToken($e->getAttribute('class'), 'vcard') && (self::hasToken($e->getAttribute('class'), 'author') || self::hasToken($e->getAttribute('class'), 'byline')), true);
+					if ($author !== null) {
+						$fn = self::select($author, fn($e) => self::hasToken($e->getAttribute('class'), 'fn'));
+						if ($fn) {
 							foreach ($fn as $_fn) {
 								if (trim($_fn->textContent) != '') {
 									$this->author[] = trim($_fn->textContent);
@@ -582,14 +479,14 @@ class ContentExtractor
 				// according to hAtom spec, if there are multiple elements marked entry-content,
 				// we include all of these in the order they appear - see http://microformats.org/wiki/hatom#Entry_Content
 				if ($detect_body) {
-					$elems = @$xpath->query(".//*[contains(concat(' ',normalize-space(@class),' '),' entry-content ')]", $hentry);
-					if ($elems && $elems->length > 0) {
+					$elems = self::select($hentry, fn($e) => self::hasToken($e->getAttribute('class'), 'entry-content'));
+					if ($elems) {
 						$this->debug('hNews: found entry-content');
-						if ($elems->length == 1) {
+						if (count($elems) == 1) {
 							// what if it's empty? (some sites misuse hNews - place their content outside an empty entry-content element)
-							$e = $elems->item(0);
-							if (($e->tagName == 'img') || (trim($e->textContent) != '')) {
-								$this->body = $elems->item(0);
+							$e = $elems[0];
+							if (($e->localName == 'img') || (trim($e->textContent) != '')) {
+								$this->body = $e;
 								// prune (clean up elements that may not be content)
 								if ($this->config->prune()) {
 									$this->debug('Pruning content');
@@ -601,29 +498,9 @@ class ContentExtractor
 							}
 							unset($e);
 						} else {
-							$this->body = $this->readability->dom->createElement('div');
-							$this->debug($elems->length.' entry-content elems found');
-							foreach ($elems as $elem) {
-								if (!isset($elem->parentNode)) continue;
-								$isDescendant = false;
-								foreach ($this->body->childNodes as $parent) {
-									if ($this->isDescendant($parent, $elem)) {
-										$isDescendant = true;
-										break;
-									}
-								}
-								if ($isDescendant) {
-									$this->debug('Element is child of another body element, skipping.');
-								} else {
-									// prune (clean up elements that may not be content)
-									if ($this->config->prune()) {
-										$this->debug('Pruning content');
-										$this->readability->prepArticle($elem);
-									}								
-									$this->debug('Element added to body');									
-									$this->body->appendChild($elem);
-								}
-							}
+							$this->body = $this->readability->createElement('div');
+							$this->debug(count($elems).' entry-content elems found');
+							$this->appendBodyElements($elems, 'Element is child of another body element, skipping.', 'Element added to body');
 							$detect_body = false;
 						}
 					}
@@ -634,21 +511,21 @@ class ContentExtractor
 		// check for elements marked with instapaper_title
 		if ($detect_title) {
 			// check for instapaper_title
-			$elems = @$xpath->query("//*[contains(concat(' ',normalize-space(@class),' '),' instapaper_title ')]", $this->readability->dom);
-			if ($elems && $elems->length > 0) {
-				$this->title = $elems->item(0)->textContent;
+			$elem = self::connected($marked['instapaper_title'])[0] ?? null;
+			if ($elem !== null) {
+				$this->title = $elem->textContent;
 				$this->debug('Title found (.instapaper_title): '.$this->title);
 				// remove title from document
-				$elems->item(0)->parentNode->removeChild($elems->item(0));
+				$elem->remove();
 				$detect_title = false;
 			}
 		}
 		// check for elements marked with instapaper_body
 		if ($detect_body) {
-			$elems = @$xpath->query("//*[contains(concat(' ',normalize-space(@class),' '),' instapaper_body ')]", $this->readability->dom);
-			if ($elems && $elems->length > 0) {
+			$elem = self::connected($marked['instapaper_body'])[0] ?? null;
+			if ($elem !== null) {
 				$this->debug('body found (.instapaper_body)');
-				$this->body = $elems->item(0);
+				$this->body = $elem;
 				// prune (clean up elements that may not be content)
 				if ($this->config->prune()) {
 					$this->debug('Pruning content');
@@ -660,14 +537,14 @@ class ContentExtractor
 
 		// check for elements marked with itemprop="articleBody" (from Schema.org)
 		if ($detect_body) {
-			$elems = @$xpath->query("//*[@itemprop='articleBody']", $this->readability->dom);
-			if ($elems && $elems->length > 0) {
+			$elems = self::connected($marked['articleBody']);
+			if ($elems) {
 				$this->debug('body found (Schema.org itemprop="articleBody")');
-				if ($elems->length == 1) {
+				if (count($elems) == 1) {
 					// what if it's empty? (content placed outside an empty itemprop='articleBody' element)
-					$e = $elems->item(0);
-					if (($e->tagName == 'img') || (trim($e->textContent) != '')) {
-						$this->body = $elems->item(0);
+					$e = $elems[0];
+					if (($e->localName == 'img') || (trim($e->textContent) != '')) {
+						$this->body = $e;
 						// prune (clean up elements that may not be content)
 						if ($this->config->prune()) {
 							$this->debug('Pruning content');
@@ -679,29 +556,9 @@ class ContentExtractor
 					}
 					unset($e);
 				} else {
-					$this->body = $this->readability->dom->createElement('div');
-					$this->debug($elems->length.' itemprop="articleBody" elems found');
-					foreach ($elems as $elem) {
-						if (!isset($elem->parentNode)) continue;
-						$isDescendant = false;
-						foreach ($this->body->childNodes as $parent) {
-							if ($this->isDescendant($parent, $elem)) {
-								$isDescendant = true;
-								break;
-							}
-						}
-						if ($isDescendant) {
-							$this->debug('Element is child of another body element, skipping.');
-						} else {
-							// prune (clean up elements that may not be content)
-							if ($this->config->prune()) {
-								$this->debug('Pruning content');
-								$this->readability->prepArticle($elem);
-							}								
-							$this->debug('Element added to body');									
-							$this->body->appendChild($elem);
-						}
-					}
+					$this->body = $this->readability->createElement('div');
+					$this->debug(count($elems).' itemprop="articleBody" elems found');
+					$this->appendBodyElements($elems, 'Element is child of another body element, skipping.', 'Element added to body');
 					$detect_body = false;
 				}
 			}
@@ -713,9 +570,9 @@ class ContentExtractor
 		// one author, but it could also indicate that we're processing
 		// a page listing different articles with different authors.
 		if ($detect_author) {
-			$elems = @$xpath->query("//a[contains(concat(' ',normalize-space(@rel),' '),' author ')]", $this->readability->dom);
-			if ($elems && $elems->length == 1) {
-				$author = trim($elems->item(0)->textContent);
+			$elems = self::connected($marked['author']);
+			if (count($elems) == 1) {
+				$author = trim($elems[0]->textContent);
 				if ($author != '') {
 					$this->debug("Author found (rel=\"author\"): $author");
 					$this->author[] = $author;
@@ -727,9 +584,9 @@ class ContentExtractor
 		// Find date in Open Graph meta element
 		// http://ogp.me/#no_vertical
 		if ($detect_date) {
-			$elems = @$xpath->query("//meta[@property='article:published_time' and @content]", $this->readability->dom);
-			if ($elems && $elems->length == 1) {
-				$this->date = strtotime(trim($elems->item(0)->getAttribute('content')));
+			$elems = self::connected($marked['published_time']);
+			if (count($elems) == 1) {
+				$this->date = strtotime(trim($elems[0]->getAttribute('content')));
 				if ($this->date) {
 					$this->debug('Date found (article:published_time): '.date('Y-m-d H:i:s', $this->date));
 					$detect_date = false;
@@ -743,11 +600,11 @@ class ContentExtractor
 		// For the same reason given above, we only use this
 		// if there's exactly one element.
 		if ($detect_date) {
-			$elems = @$xpath->query("//time[@pubdate or @pubDate]", $this->readability->dom);
-			if ($elems && $elems->length == 1) {
-				$this->date = strtotime(trim($elems->item(0)->textContent));
+			$elems = self::connected($marked['pubdate']);
+			if (count($elems) == 1) {
+				$this->date = strtotime(trim($elems[0]->textContent));
 				// remove date from document
-				//$elems->item(0)->parentNode->removeChild($elems->item(0));
+				//$elems[0]->remove();
 				if ($this->date) {
 					$this->debug('Date found (pubdate marked time element): '.date('Y-m-d H:i:s', $this->date));
 					$detect_date = false;
@@ -761,12 +618,8 @@ class ContentExtractor
 		// Everything is read into locals on each call, so nothing carries over between items (3.9.9).
 		if (($detect_title || $detect_author || $detect_date) && !$this->config->skip_json_ld()) {
 			$_scripts = array();
-			$_lower = "translate(normalize-space(@type),'ABCDEFGHIJKLMNOPQRSTUVWXYZ','abcdefghijklmnopqrstuvwxyz')";
-			$elems = @$xpath->query("//script[$_lower='application/ld+json']", $this->readability->dom);
-			if ($elems && $elems->length > 0) {
-				for ($i = 0; $i < $elems->length && $i < JsonLd::MAX_SCRIPTS; $i++) {
-					$_scripts[] = $elems->item($i)->textContent;
-				}
+			foreach (array_slice(self::connected($marked['json_ld']), 0, JsonLd::MAX_SCRIPTS) as $_script) {
+				$_scripts[] = $_script->textContent;
 			}
 			if ($_scripts) {
 				$_ld = JsonLd::extract($_scripts);
@@ -787,8 +640,10 @@ class ContentExtractor
 				}
 			}
 		}
+		unset($marked);
 
 		// still missing title or body, so we detect using Readability
+		$success = false;
 		if ($detect_title || $detect_body) {
 			$this->debug('Using Readability');
 			// clone body if we're only using Readability for title (otherwise it may interfere with body element)
@@ -817,126 +672,196 @@ class ContentExtractor
 			// remove any h1-h6 elements that appear as first thing in the body
 			// and which match our title
 			if (isset($this->title) && ($this->title != '')) {
-				$firstChild = $this->body->firstChild;
-				while ($firstChild !== null && ($firstChild->nodeType !== XML_ELEMENT_NODE)) {
-					$firstChild = $firstChild->nextSibling;
-				}
+				$firstChild = $this->body->firstElementChild;
 				if ($firstChild !== null
-					&& ($firstChild->nodeType === XML_ELEMENT_NODE)
-					&& in_array(strtolower($firstChild->tagName), array('h1', 'h2', 'h3', 'h4', 'h5', 'h6'))
+					&& in_array($firstChild->localName, array('h1', 'h2', 'h3', 'h4', 'h5', 'h6'))
 					&& (strtolower(trim($firstChild->textContent)) == strtolower(trim($this->title)))) {
-						$this->body->removeChild($firstChild);
-				}
-			}
-			// prevent self-closing iframes
-			// better to do this or to look for all elements not matching known void elements?
-			// Will requesting HTML5 output using HTML5-PHP fix this issue?
-			$_dont_self_close = array('iframe', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6');
-			foreach ($_dont_self_close as $_tagname) {
-				if ($this->body->tagName === $_tagname) {
-					if (!$this->body->hasChildNodes()) {
-						if ($_tagname === 'iframe') {
-							$this->body->appendChild($this->body->ownerDocument->createTextNode('[embedded content]'));
-						} else {
-							$this->body->appendChild($this->body->ownerDocument->createTextNode(''));
-						}
-					}
-				} else {
-					$elems = $this->body->getElementsByTagName($_tagname);
-					for ($i = $elems->length-1; $i >= 0; $i--) {
-						$e = $elems->item($i);
-						if (!$e->hasChildNodes()) {
-							if ($_tagname === 'iframe') {
-								$e->appendChild($this->body->ownerDocument->createTextNode('[embedded content]'));
-							} else {
-								$e->appendChild($this->body->ownerDocument->createTextNode(''));
-							}
-						}
-					}
+						$firstChild->remove();
 				}
 			}
 			// remove image lazy loading - WordPress plugin http://wordpress.org/extend/plugins/lazy-load/
 			// the plugin replaces the src attribute to point to a 1x1 gif and puts the original src
 			// inside the data-lazy-src attribute. It also places the original image inside a noscript element 
 			// next to the amended one.
-			$elems = @$xpath->query(".//img[@data-lazy-src]", $this->body);
-			for ($i = $elems->length-1; $i >= 0; $i--) {
-				$e = $elems->item($i);
+			// now let's deal with another lazy load technique. Example:
+			// <img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" class="lazyload" 
+			// data-src="http://i68.tinypic.com/2jabu8.jpg" alt="Image and video hosting by TinyPic" border="0" />
+			foreach (iterator_to_array($this->body->getElementsByTagName('img')) as $e) {
+				if (!$e->hasAttribute('data-lazy-src')) continue;
 				// let's see if we can grab image from noscript
-				$replacedFromNoscript = false;
-				if ($e->nextSibling !== null && $e->nextSibling->nodeName === 'noscript') {
-					$_new_elem = $e->ownerDocument->createDocumentFragment();
-					if (@$_new_elem->appendXML($e->nextSibling->innerHTML) && $_new_elem->hasChildNodes()) {
-						$e->nextSibling->parentNode->replaceChild($_new_elem, $e->nextSibling);
-						$e->parentNode->removeChild($e);
-						$replacedFromNoscript = true;
-					}
-				}
-				if (!$replacedFromNoscript) {
+				$noscript = $e->nextSibling;
+				if ($noscript instanceof Dom\Element && $noscript->localName === 'noscript' && $noscript->hasChildNodes()) {
+					$noscript->replaceWith(...iterator_to_array($noscript->childNodes));
+					$e->remove();
+				} else {
 					// Use data-lazy-src as src value
 					$e->setAttribute('src', $e->getAttribute('data-lazy-src'));
 					$e->removeAttribute('data-lazy-src');
 				}
 			}
-			// now let's deal with another lazy load technique. Example:
-			// <img src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" class="lazyload" 
-			// data-src="http://i68.tinypic.com/2jabu8.jpg" alt="Image and video hosting by TinyPic" border="0" />
-			$elems = @$xpath->query(".//img[@data-src and (contains(@src, 'data:image') or contains(@src, '.gif'))]", $this->body);
-			for ($i = $elems->length-1; $i >= 0; $i--) {
-				$e = $elems->item($i);
-				$e->setAttribute('src', $e->getAttribute('data-src'));
-				$e->removeAttribute('data-src');
+			foreach ($this->body->getElementsByTagName('img') as $e) {
+				$_src = (string)$e->getAttribute('src');
+				if ($e->hasAttribute('data-src') && (str_contains($_src, 'data:image') || str_contains($_src, '.gif'))) {
+					$e->setAttribute('src', $e->getAttribute('data-src'));
+					$e->removeAttribute('data-src');
+				}
 			}
+			unset($_src);
 			// Strip images?
 			if ($this->stripImages) {
-				if (in_array(strtolower($this->body->tagName), array('img', 'picture', 'figure', 'figcaption'), true)) {
-					$this->body = $this->body->ownerDocument->createElement('div');
-				} elseif ($this->body->hasChildNodes()) {
-					// Paths are relative to the body: it is usually detached from the document (Readability builds it),
+				if (in_array($this->body->localName, array('img', 'picture', 'figure', 'figcaption'), true)) {
+					$this->body = $this->readability->createElement('div');
+				} else {
+					// Below the body: it is usually detached from the document (Readability builds it),
 					// so absolute paths such as //img never matched and &images=0 silently did nothing (fixed in upstream 3.9.7).
-					$elems = @$xpath->query(".//figure | .//picture | .//img | .//figcaption", $this->body);
-					// check for matches
-					if ($elems && $elems->length > 0) {
-						$this->debug('Stripping images: '.$elems->length.' img/picture/figure/figcaption elements');
-						for ($i=$elems->length-1; $i >= 0; $i--) {
-							$_elem = $elems->item($i);
+					$_count = 0;
+					foreach (array('figure', 'picture', 'img', 'figcaption') as $_tag) {
+						foreach (iterator_to_array($this->body->getElementsByTagName($_tag)) as $_elem) {
 							// a nested match may already have gone with its ancestor
-							if ($_elem->parentNode !== null) $_elem->parentNode->removeChild($_elem);
+							$_elem->remove();
+							$_count++;
 						}
 					}
+					if ($_count > 0) $this->debug('Stripping images: '.$_count.' img/picture/figure/figcaption elements');
+					unset($_count, $_tag, $_elem);
 				}
 			} else {
 				// If there's an og:image, but we have no images in the article, let's place it at the beginning of the article.
 				if ($this->config->insert_detected_image() && $this->body->hasChildNodes() && isset($this->opengraph['og:image']) && substr($this->opengraph['og:image'], 0, 4) === 'http') {
-					$elems = @$xpath->query(".//img", $this->body);
-					if ($elems->length === 0) {
-						$_new_elem = $this->body->ownerDocument->createDocumentFragment();
-						@$_new_elem->appendXML('<div><img src="'.htmlspecialchars($this->opengraph['og:image']).'" class="ff-og-image-inserted" /></div>');
-						$this->body->insertBefore($_new_elem, $this->body->firstChild);
+					if ($this->body->getElementsByTagName('img')->length === 0) {
+						$_img = $this->readability->createElement('img');
+						$_img->setAttribute('src', $this->opengraph['og:image']);
+						$_img->setAttribute('class', 'ff-og-image-inserted');
+						$_div = $this->readability->createElement('div');
+						$_div->appendChild($_img);
+						$this->body->prepend($_div);
+						unset($_img, $_div);
 					}
 				}
 			}
 		
 			$this->success = true;
 		}
-		
-		// if we've had no success and we've used tidy, there's a chance
-		// that tidy has messed up. So let's try again without tidy...
-		if (!$this->success && $tidied && $smart_tidy) {
-			$this->debug('Trying again without tidy');
-			$this->process($original_html, $url, false);
-		}
 
 		return $this->success;
 	}
 
-	private function isDescendant(DOMElement $parent, DOMElement $child) {
-		$node = $child->parentNode;
-		while ($node != null) {
-			if ($node->isSameNode($parent))	return true;
-			$node = $node->parentNode;
+	/** Moves the elements of a multiple body match into $this->body, except those inside one moved already. */
+	private function appendBodyElements($elems, $skipped, $added) {
+		foreach ($elems as $elem) {
+			if (!isset($elem->parentNode)) continue;
+			foreach ($this->body->childNodes as $parent) {
+				if ($parent->contains($elem)) {
+					$this->debug($skipped);
+					continue 2;
+				}
+			}
+			// prune (clean up elements that may not be content)
+			if ($this->config->prune()) {
+				$this->debug('Pruning content');
+				$this->readability->prepArticle($elem);
+			}
+			$this->debug($added);
+			$this->body->appendChild($elem);
 		}
-		return false;
+	}
+
+	/**
+	 * The elements that the built-in rules strip, by rule, and those that the detection looks at, each in
+	 * document order. All of them have attributes.
+	 */
+	private function findMarkedElements(Dom\Document $dom) {
+		$unquote = fn($s) => strtr($s, array("'"=>'', '"'=>''));
+		// an empty value would match every element
+		$ids = array_unique(array_filter(array_map($unquote, $this->config->strip_id_or_class), 'strlen'));
+		$srcs = array_unique(array_filter(array_map($unquote, $this->config->strip_image_src), 'strlen'));
+		// the strip rules, in the order they apply, keyed by the end of their debug message
+		$strip = array();
+		foreach ($ids as $s) $strip["elements (strip_id_or_class: $s)"] = array();
+		foreach ($srcs as $s) $strip["elements (strip_image_src: $s)"] = array();
+		$strip['.entry-unrelated,.instapaper_ignore elements'] = array();
+		$strip['elements with inline display:none style'] = array();
+		$found = array('strip'=>$strip, 'hentry'=>array(), 'instapaper_title'=>array(), 'instapaper_body'=>array(),
+			'articleBody'=>array(), 'author'=>array(), 'published_time'=>array(), 'pubdate'=>array(), 'json_ld'=>array());
+		foreach ($dom->getElementsByTagName('*') as $el) {
+			if (!$el->hasAttributes()) continue;
+			$class = (string)$el->getAttribute('class');
+			$id = (string)$el->getAttribute('id');
+			$name = $el->localName;
+			$rule = null;
+			foreach ($ids as $s) {
+				if (str_contains($class, $s) || str_contains($id, $s)) {
+					$rule = "elements (strip_id_or_class: $s)";
+					break;
+				}
+			}
+			if ($rule === null && $name === 'img') {
+				foreach ($srcs as $s) {
+					if (str_contains((string)$el->getAttribute('src'), $s)) {
+						$rule = "elements (strip_image_src: $s)";
+						break;
+					}
+				}
+			}
+			if ($rule === null && (self::hasToken($class, 'entry-unrelated') || self::hasToken($class, 'instapaper_ignore'))) {
+				$rule = '.entry-unrelated,.instapaper_ignore elements';
+			}
+			if ($rule === null && str_contains((string)$el->getAttribute('style'), 'display:none')) {
+				$rule = 'elements with inline display:none style';
+			}
+			if ($rule !== null) {
+				$found['strip'][$rule][] = $el;
+				continue;
+			}
+			foreach (array('hentry', 'instapaper_title', 'instapaper_body') as $token) {
+				if (self::hasToken($class, $token)) $found[$token][] = $el;
+			}
+			if ($el->getAttribute('itemprop') === 'articleBody') $found['articleBody'][] = $el;
+			if ($name === 'a' && self::hasToken($el->getAttribute('rel'), 'author')) {
+				$found['author'][] = $el;
+			} elseif ($name === 'meta' && $el->getAttribute('property') === 'article:published_time' && $el->hasAttribute('content')) {
+				$found['published_time'][] = $el;
+			} elseif ($name === 'time' && $el->hasAttribute('pubdate')) {
+				$found['pubdate'][] = $el;
+			} elseif ($name === 'script' && strtolower(trim((string)$el->getAttribute('type'), " \t\n\r")) === 'application/ld+json') {
+				$found['json_ld'][] = $el;
+			}
+		}
+		return $found;
+	}
+
+	/** The elements still in the document. */
+	private static function connected(array $elems) {
+		return array_values(array_filter($elems, fn($e) => $e->isConnected));
+	}
+
+	/** Elements below $root, in document order, for which $test is true; the first one (or null) if $first. */
+	private static function select(Dom\Element $root, callable $test, $first=false) {
+		$found = array();
+		foreach ($root->getElementsByTagName('*') as $e) {
+			if ($test($e)) {
+				if ($first) return $e;
+				$found[] = $e;
+			}
+		}
+		return $first ? null : $found;
+	}
+
+	/**
+	 * True if the space-separated list $value has $token, as XPath's
+	 * contains(concat(' ', normalize-space(@class), ' '), ' token ') tests.
+	 */
+	private static function hasToken($value, $token) {
+		return $value !== null && $value !== '' && str_contains(' '.strtr($value, "\t\n\r", '   ').' ', " $token ");
+	}
+
+	/** Removes a node from the document: an attribute from its element, anything else from its parent. */
+	private static function remove(Dom\Node $node) {
+		if ($node instanceof Dom\Attr) {
+			$node->ownerElement?->removeAttributeNode($node);
+		} elseif ($node->parentNode !== null) {
+			$node->parentNode->removeChild($node);
+		}
 	}
 
 	public function setUserSubmittedConfig($config_string) {

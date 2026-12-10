@@ -46,7 +46,7 @@ final class Srcset {
 	}
 
 	/**
-	 * Return $srcset with every URL made absolute against $base (a string or \SimplePie\IRI).
+	 * Return $srcset with every URL made absolute against $base (a string or Uri\WhatWg\Url).
 	 * Candidates that are not http(s) after resolution, or whose descriptor is not "<n>w" or "<n>x",
 	 * are dropped. Returns '' if nothing usable is left or the value is oversized.
 	 */
@@ -67,11 +67,13 @@ final class Srcset {
 	private static function filter($srcset, $base) {
 		$srcset = (string)$srcset;
 		if ($srcset === '' || strlen($srcset) > self::MAX_LENGTH) return '';
+		// an invalid base resolves nothing, so relative URLs are dropped as without one
+		if (is_string($base)) $base = Uri\WhatWg\Url::parse($base);
 		$kept = array();
 		foreach (self::parse($srcset) as list($url, $desc)) {
-			if ($base !== null && !preg_match('!^https?://!i', $url)) {
-				$absolute = \SimplePie\IRI::absolutize($base, str_replace(' ', '%20', $url));
-				$url = $absolute ? (string)$absolute->get_uri() : '';
+			if (!preg_match('!^https?://!i', $url)) {
+				$absolute = ($base === null) ? null : Uri\WhatWg\Url::parse($url, $base);
+				$url = ($absolute === null) ? '' : $absolute->toAsciiString();
 			}
 			if (!preg_match('!^https?://\S+$!i', $url) || substr($url, -1) === ',') continue;
 			if ($desc !== '' && !preg_match('/^\d+(\.\d+)?[wx]$/i', $desc)) continue;

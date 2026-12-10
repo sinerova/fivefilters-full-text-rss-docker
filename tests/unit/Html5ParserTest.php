@@ -1,39 +1,28 @@
 <?php
 
-use Masterminds\HTML5;
 use PHPUnit\Framework\TestCase;
 
+require_once FTR_APP_DIR . '/libraries/Srcset.php';
+require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
+
 /**
- * Regression tests for the bundled masterminds/html5 (2.12.0).
- * Covers the cases from GHSA-6c7p-58mg-f5jv and GHSA-pj59-fvjc-74pp, plus the
- * way Readability and make_html() use the library (disable_html_ns).
+ * The parser and serializer of HtmlSanitizer (PHP's Dom\HTMLDocument), as Readability, the extractor and the
+ * output use them: elements in no namespace, so that site rules' XPath matches, and HTML5 output.
+ * Includes the cases fixed in masterminds/html5 2.12.0 (GHSA-6c7p-58mg-f5jv, GHSA-pj59-fvjc-74pp), which
+ * this fork used before.
  */
 final class Html5ParserTest extends TestCase
 {
-    private static function html5(): HTML5
+    /** Parse, then serialize the body without the XSS filter (the xss=0 output). */
+    private static function roundTrip(string $html, string $parser = 'html5php'): string
     {
-        require_once FTR_APP_DIR . '/libraries/html5php/autoloader.php';
-        return new HTML5(array('disable_html_ns' => true));
-    }
-
-    private static function roundTrip(string $html): string
-    {
-        $h = self::html5();
-        return $h->saveHTML($h->loadHTML($html));
-    }
-
-    public function testBundledVersionFileNamesTheFixedRelease(): void
-    {
-        $v = file_get_contents(FTR_APP_DIR . '/libraries/html5php/VERSION.txt');
-        $this->assertStringContainsString('2.12.0', $v);
-        $this->assertStringContainsString('15e16663bd6f512352209d0e3a789c0a691c0d9b', $v);
+        return HtmlSanitizer::toHtml(HtmlSanitizer::body(HtmlSanitizer::parse($html, $parser)), false, true);
     }
 
     public function testFormFeedInAttributeValueDoesNotCreateNewAttribute(): void
     {
         $out = self::roundTrip("<img src=x alt='\x0c" . "onerror=alert()\x0c'>");
-        $dom = self::html5()->loadHTML($out);
-        $img = $dom->getElementsByTagName('img')->item(0);
+        $img = HtmlSanitizer::parse($out)->getElementsByTagName('img')->item(0);
         $this->assertNotNull($img);
         $this->assertFalse($img->hasAttribute('onerror'), 'form feed must not split an attribute: ' . $out);
     }
@@ -41,36 +30,59 @@ final class Html5ParserTest extends TestCase
     public function testNamespaceDeclarationValueIsEscapedOnSerialisation(): void
     {
         $out = self::roundTrip("<p xmlns:x='a\"><img src=x onerror=alert(1)>'>x</p>");
-        $dom = self::html5()->loadHTML($out);
-        $this->assertSame(0, $dom->getElementsByTagName('img')->length, 'no injected element: ' . $out);
+        $this->assertSame(0, HtmlSanitizer::parse($out)->getElementsByTagName('img')->length, 'no injected element: ' . $out);
     }
 
     public function testInvalidUtf8IsReplacedNotDeleted(): void
     {
-        $dom = self::html5()->loadHTML("<html><body><scr\xFFipt>alert(1)</scr\xFFipt><p>ok</p></body></html>");
+        $dom = HtmlSanitizer::parse("<html><body><scr\xFFipt>alert(1)</scr\xFFipt><p>ok</p></body></html>");
         $this->assertSame(0, $dom->getElementsByTagName('script')->length, 'token must not be rejoined into <script>');
     }
 
     public function testManyParseErrorsDoNotCostQuadraticTime(): void
     {
-        // 2.3.0 needs ~3 s for 156 KB and grows quadratically; 2.12.0 needs ~0.1 s.
         $input = '<p>' . str_repeat('&;', 80000) . '</p>';
         $start = microtime(true);
-        self::html5()->loadHTML($input);
+        HtmlSanitizer::parse($input);
         $this->assertLessThan(1.0, microtime(true) - $start, '156 KB of error-heavy input must parse quickly');
     }
 
-    public function testNormalDocumentRoundTripsWithEntitiesAndUtf8(): void
+    public function testEntitiesAndUtf8RoundTrip(): void
     {
-        $out = self::roundTrip('<!DOCTYPE html><html><body><article><p>caf&eacute; na&iuml;ve &amp; ü</p></article></body></html>');
-        $this->assertStringContainsString('café naïve &amp; ü', $out);
-        $this->assertStringContainsString('<article>', $out);
+        foreach (array('html5php', 'libxml') as $parser) {
+            $out = self::roundTrip('<!DOCTYPE html><html><body><article><p>caf&eacute; na&iuml;ve &amp; ü</p></article></body></html>', $parser);
+            $this->assertSame('<article><p>café naïve &amp; ü</p></article>', $out, $parser);
+        }
     }
 
-    public function testDisableHtmlNsKeepsXpathQueriesWorking(): void
+    public function testMetaCharsetDoesNotOverrideUtf8(): void
     {
-        $dom = self::html5()->loadHTML('<html><body><div id="a"><p class="x">hi</p></div></body></html>');
-        $xp = new DOMXPath($dom);
-        $this->assertSame(1, $xp->query('//p[@class="x"]')->length, 'Readability relies on non-namespaced XPath');
+        // pages are converted to UTF-8 before parsing, so a declared charset must not be applied again
+        $dom = HtmlSanitizer::parse('<html><head><meta charset="windows-1252"></head><body><p>ü</p></body></html>');
+        $this->assertSame('ü', $dom->getElementsByTagName('p')->item(0)->textContent);
+    }
+
+    public function testElementsAreInNoNamespaceSoXpathMatchesWithoutPrefix(): void
+    {
+        foreach (array('html5php', 'libxml') as $parser) {
+            $dom = HtmlSanitizer::parse('<html><body><div id="a"><p class="x">hi</p><svg><title>t</title></svg></div></body></html>', $parser);
+            $xp = new Dom\XPath($dom);
+            $this->assertSame(1, $xp->query('//p[@class="x"]')->length, $parser);
+            $this->assertNull($dom->getElementsByTagName('p')->item(0)->namespaceURI, $parser);
+        }
+    }
+
+    public function testSerializationIsHtml5(): void
+    {
+        $out = self::roundTrip('<p>a<br>b<img src="x.png"></p><pre>
+x</pre><script>if (a < b && c) {}</script><textarea>&lt;/textarea&gt;</textarea>');
+        $this->assertSame('<p>a<br>b<img src="x.png"></p><pre>x</pre><script>if (a < b && c) {}</script><textarea>&lt;/textarea&gt;</textarea>', $out);
+    }
+
+    public function testDeepNestingIsSerializedWithoutRecursion(): void
+    {
+        $html = str_repeat('<div>', 5000) . 'deep' . str_repeat('</div>', 5000);
+        $this->assertStringContainsString('deep', self::roundTrip($html));
+        $this->assertStringContainsString('deep', HtmlSanitizer::clean($html));
     }
 }

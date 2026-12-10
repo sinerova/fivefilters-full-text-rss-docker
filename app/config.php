@@ -328,9 +328,9 @@ $options->max_entries_with_key = 10;
 // feeds with JavaScript on the client side - although there's client side xss
 // filtering available too, e.g. https://code.google.com/p/google-caja/wiki/JsHtmlSanitizer
 // 
-// If enabled, we'll pass retrieved HTML content through htmLawed with
-// safe flag on and style attributes denied, see
-// http://www.bioinformatics.org/phplabware/internal_utilities/htmLawed/htmLawed_README.htm#s3.6
+// If enabled, we'll pass retrieved HTML content through an allowlist filter
+// (libraries/HtmlSanitizer.php): scripts, styles, event handler and style attributes,
+// and URLs with schemes other than http, https (and mailto for links) are removed.
 // Note: if enabled this will also remove certain elements you may want to preserve, such as iframes.
 //
 // Valid values:
@@ -373,17 +373,13 @@ $options->favour_feed_titles = 'user';
 
 // Allowed HTML parsers
 // ----------------------
-// Full-Text RSS attempts to use PHP's libxml extension to process HTML.
-// While fast, on some sites it may not always produce good results. 
-// For these sites, you can specify an alternative HTML parser: 
+// Site config files can name the HTML parser for a site:
 // parser: html5php
-// The html5php parser is bundled with Full-Text RSS.
-// see https://github.com/Masterminds/html5-php
+// html5php (or html5lib) is PHP's HTML5 parser (Dom\HTMLDocument);
+// libxml is libxml's older HTML 4 parser.
 //
 // To disable HTML parsing with html5php, remove it from this list.
 // By default we allow both libxml and html5php.
-// Note: html5php requires PHP 5.3 or higher. If you're running PHP 5.2, 
-// we'll always use libxml.
 $options->allowed_parsers = array('libxml', 'html5php');
 //$options->allowed_parsers = array('libxml'); //disable html5php - forcing libxml in all cases
 

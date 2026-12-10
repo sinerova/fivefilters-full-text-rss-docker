@@ -274,7 +274,7 @@ if (!defined('_FF_FTR_INDEX')) {
 			<td>xss</td>
 			<td><tt>0</tt>, <tt>1</tt> (default)</td>
 			<td><p>Use this to enable/disable XSS filtering. It is enabled by default, but if your application/framework/CMS already filters HTML for XSS vulnerabilities, you can disable XSS filtering here.</p>
-<p>If enabled, we'll pass retrieved HTML content through htmLawed (safe flag on and style attributes denied). Note: when enabled this will remove certain elements you may want to preserve, such as iframes.</p></td>
+<p>If enabled, we'll pass retrieved HTML content through an allowlist filter, which removes scripts, styles, event handlers, and URLs other than http(s) (and mailto for links). Note: when enabled this will remove certain elements you may want to preserve, such as iframes.</p></td>
 		</tr>
 
 		<tr>
@@ -302,7 +302,7 @@ if (!defined('_FF_FTR_INDEX')) {
 		<tr>
 			<td>parser</td>
 			<td><tt>html5php</tt> (default), <tt>libxml</tt></td>
-			<td>HTML5-PHP is the default parser (since 3.9.5). libxml is faster, but weaker on malformed HTML. You can request a specific parser in a site-specific config file, or explicitly via this request parameter. Note: if the Gumbo PHP extension is available, that will be used regardless of this parameter or site config file directives.</td>
+			<td>PHP's HTML5 parser is the default (since 3.9.5); <tt>html5lib</tt> is another name for it. libxml is the older HTML 4 parser, weaker on malformed HTML. You can request a specific parser in a site-specific config file, or explicitly via this request parameter.</td>
 		</tr>
 
 		<tr>
@@ -406,7 +406,7 @@ if (!defined('_FF_FTR_INDEX')) {
 		<tr>
 			<td>xss</td>
 			<td><tt>1</tt> (default in this fork), <tt>0</tt></td>
-			<td><p>XSS filtering is enabled for every request by default in this fork (<tt>$options->xss_filter = true</tt> in <tt>custom_config.php</tt>), removing scripts, event handlers, and <tt>javascript:</tt> URLs via htmLawed (safe flag on and style attributes denied).</p>
+			<td><p>XSS filtering is enabled for every request by default in this fork (<tt>$options->xss_filter = true</tt> in <tt>custom_config.php</tt>), removing scripts, event handlers, and <tt>javascript:</tt> URLs with an allowlist filter.</p>
 			<p>If you set <tt>$options->xss_filter = 'user'</tt> in config for a consumer that filters HTML itself, callers can pass <tt>xss=1</tt> to enable filtering or omit it / pass <tt>xss=0</tt> to receive unfiltered markup. Note: when enabled this will also remove certain elements such as iframes.</p></td>
 		</tr>
 		
@@ -442,7 +442,7 @@ if (!defined('_FF_FTR_INDEX')) {
 		<tr>
 			<td>parser</td>
 			<td><tt>html5php</tt> (default), <tt>libxml</tt></td>
-			<td>HTML5-PHP is the default parser (since 3.9.5). libxml is faster, but weaker on malformed HTML. You can request a specific parser in a site-specific config file, or explicitly via this request parameter. Note: if the Gumbo PHP extension is available, that will be used regardless of this parameter or site config file directives.</td>
+			<td>PHP's HTML5 parser is the default (since 3.9.5); <tt>html5lib</tt> is another name for it. libxml is the older HTML 4 parser, weaker on malformed HTML. You can request a specific parser in a site-specific config file, or explicitly via this request parameter.</td>
 		</tr>
 
 		<tr>
@@ -572,8 +572,6 @@ if (!defined('_FF_FTR_INDEX')) {
 	</ul>
 	<p>Depending on your configuration, these <strong>secondary</strong> components may also be used:</p> 
 	<ul>
-		<li><a href="https://github.com/Masterminds/html5-php">HTML5-PHP</a></li>
-		<li><a href="http://www.bioinformatics.org/phplabware/internal_utilities/htmLawed/">htmLawed</a></li>		
 		<li><a href="http://code.google.com/p/rolling-curl/">Rolling Curl</a></li>
 		<li><a href="http://framework.zend.com/manual/en/zend.cache.introduction.html">Zend Cache</a></li>
 		<li><a href="http://pear.php.net/package/Text_LanguageDetect">Text_LanguageDetect</a> or <a href="https://github.com/lstrojny/php-cld">PHP-CLD</a> if available</li>
@@ -618,8 +616,6 @@ if (!defined('_FF_FTR_INDEX')) {
 		<li>Humble HTTP Agent: <a href="http://en.wikipedia.org/wiki/Affero_General_Public_License">AGPL v3</a></li>
 		<li>Zend: <a href="http://framework.zend.com/license/new-bsd">New BSD</a></li>
 		<li>Rolling Curl: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
-		<li>HTML5-PHP: <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
-		<li>htmLawed: <a href="http://en.wikipedia.org/wiki/GNU_Lesser_General_Public_License">LGPL v3</a> or <a href="http://www.gnu.org/licenses/old-licenses/gpl-2.0.html">GPL v2 or later</a></li>
 		<li>Text_LanguageDetect: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>
 		<li>jQuery: <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
 		<li>Bootstrap: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>

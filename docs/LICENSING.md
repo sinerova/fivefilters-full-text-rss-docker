@@ -22,8 +22,6 @@ This repository has several parts, and each has its own licence. The image carri
 - FeedWriter (`app/libraries/feedwriter/upstream/`): GPL-3.0-or-later, mibe/FeedWriter v1.1.2 (`COPYING`, `NOTICE.md`).
 - Zend Framework 1, Cache only (`app/libraries/Zend/`): New BSD (`LICENSE.txt`).
 - SimplePie 1.9.0 (`app/libraries/simplepie/`): BSD-3-Clause, and MIT for `src/HTTP/Response.php` (PHP-FIG). Texts in `LICENSES/`, as shipped upstream.
-- htmLawed 1.2.15.1 (`app/libraries/htmLawed/`): LGPL-3 / GPL-2+ dual licence (`LICENSE-LGPL3`, `LICENSE-GPL2`).
-- html5php (`app/libraries/html5php/`): MIT, with html5lib portions (`LICENSE.txt`).
 - Apache-2.0 components: Readability (`app/libraries/readability/Readability.php`), Rolling Curl (`app/libraries/humble-http-agent/RollingCurl.php`) and Bootstrap 2.0.3 (`app/css/`, `app/js/`). Licence text: [`app/LICENSE-Apache-2.0.txt`](../app/LICENSE-Apache-2.0.txt). Files changed in this fork say so in their header.
 - CodeMirror 2.31/2.32 (`app/admin/codemirror/`): MIT (`LICENSE`).
 - Text_LanguageDetect (`app/libraries/language-detect/`), code and data (`lang.dat`, `unicode_blocks.dat`): BSD (`LICENSE-BSD-3-Clause.txt`). Upstream's references point to both the 2-clause and the 3-clause wording, and the bundled 3-clause text meets either. The training text behind `lang.dat` is of unknown origin; the file holds only 3-character frequency statistics. See `NOTICE.md` there.
@@ -49,7 +47,7 @@ Many of the image's Debian packages are under the GPL or LGPL, and so is part of
 Each source image has the same platforms as its image (`linux/amd64` and `linux/arm64`), and each platform's copy matches that platform's image. It contains:
 
 - `debian/`: the Debian source package (the `.dsc` and the files it lists) of every Debian package installed in the image, at the installed version. `PACKAGES.tsv` maps each binary package to its source package.
-- `php/`: the PHP source archive the image's PHP was compiled from (the base image's), its php.net signature, the configure command (`BUILD-INFO.txt`) and the `Dockerfile` that compiled it. The `sodium` and `tidy` extensions are built from the same archive, and OPcache is part of the PHP binary.
+- `php/`: the PHP source archive the image's PHP was compiled from (the base image's), its php.net signature, the configure command (`BUILD-INFO.txt`) and the `Dockerfile` that compiled it. The `sodium` extension is built from the same archive, and OPcache is part of the PHP binary.
 - `README.txt`, and `SHA256SUMS` for every file.
 
 To copy it out:

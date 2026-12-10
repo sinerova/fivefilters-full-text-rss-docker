@@ -856,6 +856,30 @@ PHP);
         $this->assertStringContainsString('Original page body paragraph', $xml);
     }
 
+    /**
+     * A browser reads \\host\path as //host/path: another host. Links resolve as in a browser (WHATWG URL),
+     * so the host checks see that host, not the page's.
+     */
+    public function testBackslashLinkResolvesToItsOwnHostAndIsChecked(): void
+    {
+        $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;
+        $ruleFile = self::$staged . '/site_config/custom/' . FTR_FIXTURE_HOST . '.txt';
+        @mkdir(dirname($ruleFile), 0777, true);
+        file_put_contents($ruleFile, "single_page_link: //a[@class='print']/@href\n");
+        try {
+            $page = fn(string $to) => $base . '/single-page-host.html?to=' . urlencode($to);
+            $allowed = self::render($page('\\\\' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '\\article.html'));
+            // not in allowed_hosts, and a loopback address that SafeHttpUrl refuses
+            $blocked = self::render($page('\\\\localhost:' . FTR_FIXTURE_PORT . '\\article.html'), array(), array(), array('ftr_allowed_hosts' => FTR_FIXTURE_HOST));
+        } finally {
+            @unlink($ruleFile);
+        }
+        $this->assertStringContainsString('First paragraph of a long enough article', $allowed, 'resolved to the fixture host and fetched');
+        $this->assertStringNotContainsString('Original page body paragraph', $allowed);
+        $this->assertStringContainsString('Original page body paragraph', $blocked);
+        $this->assertStringNotContainsString('First paragraph of a long enough article', $blocked);
+    }
+
     public function testRelativeUrlContainingHttpInQueryStringIsAbsolutized(): void
     {
         $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;

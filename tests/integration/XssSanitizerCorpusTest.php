@@ -7,13 +7,11 @@ use PHPUnit\Framework\TestCase;
  * Every vector in fixtures/xss-vectors.php goes through makefulltextfeed.php twice: as a feed item description
  * that the endpoint falls back to (the sanitizer alone), and inside an article page (parser, extractor,
  * serializer, then sanitizer). The output is read as a feed reader's browser would read it, with an HTML5
- * parser, and must hold no active element (one that runs, loads, embeds, submits or changes how the rest is
- * parsed), no SVG or MathML, no comment, no event handler or style attribute, and no URL with an active
- * scheme. The output must also be stable when serialized and parsed again (mutation XSS). The checks are on
- * the parsed result, not on the sanitizer's formatting, so that they hold for any sanitizer.
- *
- * Other elements are allowed: the 3.8 sanitizer (htmLawed) keeps unknown and obsolete ones (<custom-element>,
- * <isindex />), which are inert once their attributes are checked.
+ * parser, and must hold only the elements in ALLOWED_ELEMENTS (so nothing that runs, loads, embeds, submits
+ * or changes how the rest is parsed, and no SVG or MathML), no comment, no event handler, style or ping
+ * attribute, and no URL with a scheme other than http(s) (and mailto for links). The output must also be
+ * stable when serialized and parsed again (mutation XSS). The checks are on the parsed result, not on the
+ * sanitizer's formatting, so that they hold for any sanitizer.
  */
 #[Group('integration')]
 final class XssSanitizerCorpusTest extends TestCase
@@ -23,28 +21,27 @@ final class XssSanitizerCorpusTest extends TestCase
     /** Items per request: under max_entries in docker/custom_config.php. */
     private const CHUNK = 20;
 
-    private const ACTIVE_ELEMENTS = [
-        'script', 'style', 'link', 'meta', 'base', 'title', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet',
-        'param', 'portal', 'fencedframe', 'form', 'input', 'button', 'select', 'option', 'optgroup', 'datalist',
-        'textarea', 'keygen', 'template', 'slot', 'noscript', 'noembed', 'noframes', 'xmp', 'plaintext', 'listing',
+    /** Elements the output may have: text-level and grouping content, tables and media without scripting. */
+    private const ALLOWED_ELEMENTS = [
+        'a', 'abbr', 'address', 'article', 'aside', 'audio', 'b', 'bdi', 'bdo', 'blockquote', 'br', 'caption', 'cite',
+        'code', 'col', 'colgroup', 'data', 'dd', 'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption',
+        'figure', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'i', 'img', 'ins', 'kbd',
+        'li', 'main', 'mark', 'nav', 'ol', 'p', 'picture', 'pre', 'q', 'rp', 'rt', 'ruby', 's', 'samp', 'section',
+        'small', 'source', 'span', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead',
+        'time', 'tr', 'track', 'u', 'ul', 'var', 'video', 'wbr',
     ];
 
-    /**
-     * Attributes whose value a browser loads or navigates to. srcset is checked per candidate. Not ping: a browser
-     * sends pings only to http(s) URLs, so another scheme there is inert (htmLawed keeps the attribute).
-     */
+    /** Attributes whose value a browser loads or navigates to. srcset is checked per candidate. */
     private const URL_ATTRIBUTES = [
         'href', 'src', 'cite', 'poster', 'background', 'longdesc', 'lowsrc', 'dynsrc', 'data', 'codebase', 'archive',
         'classid', 'action', 'formaction', 'xlink:href', 'manifest', 'profile', 'usemap', 'itemtype',
     ];
 
-    private const FORBIDDEN_ATTRIBUTES = ['style', 'srcdoc', 'action', 'formaction'];
+    /** ping sends a request when a link is followed, so it is a tracker whatever its URL. */
+    private const FORBIDDEN_ATTRIBUTES = ['style', 'srcdoc', 'action', 'formaction', 'ping'];
 
-    /**
-     * Schemes a URL may have. "denied" is htmLawed's marker: it prefixes a URL whose scheme is not allowed
-     * (denied:javascript:...), and a browser treats the result as an unknown, inert scheme.
-     */
-    private const SAFE_SCHEMES = ['http', 'https', 'denied'];
+    /** Schemes a URL may have (and mailto for href). */
+    private const SAFE_SCHEMES = ['http', 'https'];
 
     /** @return string[] what makes $html unsafe to give to a feed reader, empty if nothing */
     public static function violations(string $html): array
@@ -74,7 +71,7 @@ final class XssSanitizerCorpusTest extends TestCase
             $name = strtolower($el->localName);
             if ($el->namespaceURI !== 'http://www.w3.org/1999/xhtml') {
                 $found[] = "element $name in namespace $el->namespaceURI";
-            } elseif (in_array($name, self::ACTIVE_ELEMENTS, true)) {
+            } elseif (!in_array($name, self::ALLOWED_ELEMENTS, true)) {
                 $found[] = "element $name";
             }
             foreach ($el->attributes as $attr) {
@@ -127,6 +124,9 @@ final class XssSanitizerCorpusTest extends TestCase
             '<!-- x -->' => 'comment <!-- x -->',
             '<form><input></form>' => 'element form',
             '<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>' => 'element math',
+            '<custom-element>x</custom-element>' => 'element custom-element',
+            '<a href="https://ok.example/" ping="https://track.example/">x</a>' => 'attribute ping on a',
+            '<a href="denied:javascript:alert(1)">x</a>' => 'href="denied:javascript:alert(1)" on a',
         ];
         foreach ($seeded as $html => $expected) {
             $found = self::violations($html);

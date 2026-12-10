@@ -48,7 +48,7 @@ RUN set -eux; \
 # GNU Readline (GPL-3; up to PHP 8.5 a licence conflict, as the PHP License is not compatible with the GPL), and
 # has no mbstring, which the application needs. So compile PHP again from the base image's own source archive
 # with the base image's own configure command, less ZTS, readline (no line editing at all: nothing in the image
-# uses the interactive shell), mysqlnd, PDO, SQLite, fileinfo and phar, plus mbstring and tidy. Only the compiled
+# uses the interactive shell), mysqlnd, PDO, SQLite, fileinfo and phar, plus mbstring. Only the compiled
 # files are taken from this stage.
 #
 # Compiled on the build platform, never under emulation, which is more than ten times slower. For another
@@ -66,7 +66,7 @@ RUN set -eux; \
     arch="$(cat /target/arch)"; \
     triplet="$(dpkg-architecture -A "$arch" -q DEB_TARGET_GNU_TYPE)"; \
     multiarch="$(dpkg-architecture -A "$arch" -q DEB_TARGET_MULTIARCH)"; \
-    pkgs="libargon2-dev libcurl4-openssl-dev libonig-dev libsodium-dev libssl-dev libtidy-dev libxml2-dev zlib1g-dev"; \
+    pkgs="libargon2-dev libcurl4-openssl-dev libonig-dev libsodium-dev libssl-dev libxml2-dev zlib1g-dev"; \
     cross=; \
     if [ "$arch" != "$(dpkg --print-architecture)" ]; then \
         cross=/usr/local/cross/bin; \
@@ -100,7 +100,7 @@ RUN set -eux; \
     done; \
     case "$cmd" in *"'--enable-mbstring'"*|*"'--with-tidy"*|*"'--with-libedit'"*) echo "The base image now builds mbstring, tidy or libedit: review this stage." >&2; exit 1 ;; esac; \
     cmd="$(printf '%s' "$cmd" | sed "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
-    cmd="$cmd '--without-readline' '--enable-mbstring' '--with-tidy=shared' '--disable-mysqlnd' '--disable-pdo' '--without-pdo-sqlite' '--without-sqlite3' '--disable-fileinfo' '--disable-phar'"; \
+    cmd="$cmd '--without-readline' '--enable-mbstring' '--disable-mysqlnd' '--disable-pdo' '--without-pdo-sqlite' '--without-sqlite3' '--disable-fileinfo' '--disable-phar'"; \
     # NTS: the extension directory of the base image (ZTS) with "-non-zts-" for "-zts-".\
     ext_dir="$(sed 's#/no-debug-zts-#/no-debug-non-zts-#' /target/extension-dir)"; \
     test "$ext_dir" != "$(cat /target/extension-dir)"; \
@@ -117,12 +117,9 @@ RUN set -eux; \
     mkdir -p /out/usr/local/bin /out/usr/local/sbin "/out$ext_dir" /meta; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
     install -m 0755 sapi/fpm/php-fpm /out/usr/local/sbin/; \
-    # OPcache is built into PHP since 8.5: sodium and tidy are the shared extensions.\
-    install -m 0755 modules/sodium.so modules/tidy.so "/out$ext_dir/"; \
-    strip --strip-all /out/usr/local/bin/php /out/usr/local/sbin/php-fpm "/out$ext_dir/sodium.so" "/out$ext_dir/tidy.so"; \
-    # Record which runtime package provides the target's shared libtidy so runtime-os installs only that library.\
-    dpkg -S "$(readlink -f "/usr/lib/$multiarch/libtidy.so")" | head -n1 | cut -d: -f1 > /meta/tidy-runtime-pkg; \
-    test -s /meta/tidy-runtime-pkg; \
+    # OPcache is built into PHP since 8.5: sodium is the shared extension.\
+    install -m 0755 modules/sodium.so "/out$ext_dir/"; \
+    strip --strip-all /out/usr/local/bin/php /out/usr/local/sbin/php-fpm "/out$ext_dir/sodium.so"; \
     # Direct dependencies; readelf reads any architecture. runtime-os checks the indirect ones with ldd.\
     if readelf -d /out/usr/local/bin/php /out/usr/local/sbin/php-fpm "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory|libedit)'; then \
         echo "PHP is still linked against a readline library" >&2; exit 1; \
@@ -131,11 +128,11 @@ RUN set -eux; \
     test "$(/out/usr/local/bin/php -n -r 'echo ini_get("extension_dir");')" = "$ext_dir"; \
     /out/usr/local/sbin/php-fpm -n -v | grep -q '^PHP .*(fpm-fcgi).*(NTS)'; \
     # What the application needs from the compiled PHP, and what is left out.\
-    modules="$(/out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -d extension=tidy -m)"; \
-    for m in mbstring "Zend OPcache" sodium tidy tokenizer dom curl; do \
+    modules="$(/out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -m)"; \
+    for m in mbstring "Zend OPcache" sodium tokenizer dom curl; do \
         printf '%s\n' "$modules" | grep -qix "$m" || { echo "The compiled PHP lacks $m" >&2; exit 1; }; \
     done; \
-    for m in readline mysqlnd PDO pdo_sqlite sqlite3 fileinfo Phar; do \
+    for m in readline mysqlnd PDO pdo_sqlite sqlite3 fileinfo Phar tidy; do \
         if printf '%s\n' "$modules" | grep -qix "$m"; then echo "The compiled PHP still has $m" >&2; exit 1; fi; \
     done
 
@@ -147,14 +144,13 @@ RUN set -eux; \
 # No file from this repository is added here: the final stage copies this rootfs as one layer, so anything
 # added here would rebuild and re-ship that whole layer each time it changed.
 FROM ${PHP_IMAGE} AS runtime-os
-# PHP-FPM compiled without ZTS and readline, with mbstring and tidy (php-build stage), replaces the base image's build.
+# PHP-FPM compiled without ZTS and readline, with mbstring (php-build stage), replaces the base image's build.
 COPY --from=php-build /out/ /
-COPY --from=php-build /meta/tidy-runtime-pkg /tmp/tidy-runtime-pkg
 RUN set -eux; \
     apt-get update; \
     # libonig5: mbstring's regex library (the PHP 8.6 base image has no mbstring, so no longer installs it).\
     # nginx: Debian's package, the core modules only. It depends on iproute2.\
-    apt-get install -y --no-install-recommends "$(cat /tmp/tidy-runtime-pkg)" libonig5 nginx; \
+    apt-get install -y --no-install-recommends libonig5 nginx; \
     # The base image's PHP build (ZTS): its extensions, FPM configuration and phar tool.\
     ext_dir="$(php -r 'echo ini_get("extension_dir");')"; \
     test -f "$ext_dir/sodium.so"; \
@@ -171,7 +167,6 @@ RUN set -eux; \
     # Pick up Debian security fixes that the pinned base image does not have yet. Only packages that are already\
     # installed are upgraded. Remove a package from this list once the base image carries the fix.\
     apt-get install -y --no-install-recommends --only-upgrade libzstd1 libssl3t64 openssl openssl-provider-legacy libc6 libc-bin; \
-    echo "extension=tidy" > /usr/local/etc/php/conf.d/docker-php-ext-tidy.ini; \
     # The base image compiles PHP from source. Its licence texts (PHP with the Zend Engine, TSRM and the libraries\
     # PHP bundles) exist only in /usr/src/php.tar.xz, which is deleted below. Keep them in /usr/local/share/doc/php.\
     mkdir -p /usr/local/share/doc/php; \
@@ -181,8 +176,10 @@ RUN set -eux; \
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false $PHPIZE_DEPS $(dpkg-query -W -f='${Package}\n' '*-dev' 'linux-libc-dev' 2>/dev/null || true); \
     docker-php-source delete; \
     # apt itself, last: nothing installs packages in the running container. dpkg and its database stay, for\
-    # scanners and for tests/container/sources-check.sh.\
-    dpkg --purge apt libapt-pkg7.0 sqv; \
+    # scanners and for tests/container/sources-check.sh. With apt go the packages only it needed (its keyring,\
+    # signature verifier and libraries; xz-utils extracted the PHP source archive). dpkg refuses if anything\
+    # still depends on one.\
+    dpkg --purge apt libapt-pkg7.0 sqv debian-archive-keyring libstdc++6 libseccomp2 liblz4-1 libxxhash0 xz-utils; \
     rm -rf /etc/apt /var/lib/apt /var/cache/apt /var/log/apt; \
     # nginx's default site and configuration fragments: docker/nginx.conf replaces nginx.conf and includes none.\
     rm -rf /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/nginx/snippets /etc/nginx/modules-available /etc/nginx/modules-enabled /var/www/html/index.nginx-debian.html; \
@@ -190,11 +187,11 @@ RUN set -eux; \
     find /usr/share/doc -type f ! -name copyright -delete; \
     find /usr/share/doc -mindepth 1 -type d -empty -delete; \
     rm -rf /usr/share/man/* /usr/share/info/* /usr/share/locale/* /usr/share/lintian; \
-    rm -rf /tmp/tidy /usr/src/* /usr/include/* /usr/local/include/* /var/log/*.log /tmp/*; \
+    rm -rf /usr/src/* /usr/include/* /usr/local/include/* /var/log/*.log /tmp/*; \
     chown root:root /var/www/html; \
     chmod 0755 /var/www/html; \
     chmod 1777 /tmp /var/tmp; \
-    php -m | grep -qix tidy; \
+    php -m | grep -qix sodium; \
     ! ldd /usr/local/bin/php /usr/local/sbin/php-fpm /usr/sbin/nginx "$ext_dir"/*.so | grep -q 'not found'
 
 

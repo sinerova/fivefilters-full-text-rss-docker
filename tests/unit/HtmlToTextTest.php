@@ -3,7 +3,7 @@
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/html5php/autoloader.php';
+require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
 require_once FTR_APP_DIR . '/libraries/HtmlToText.php';
 
 /** &content=text and &content=text80 (3.9, 3.9.1). */

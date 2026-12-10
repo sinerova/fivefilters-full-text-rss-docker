@@ -252,15 +252,12 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
 
     // ---------------------------------------------------------------- 4. vendored libraries are documented
 
-    /** Directory names in app/libraries that LIBRARIES.md names differently. */
-    private const LIBRARY_ALIASES = ['html5php' => 'masterminds/html5'];
-
     /** @return string[] entries of app/libraries (file names without .php) that the doc does not mention */
     public static function undocumentedLibraries(array $entries, string $doc): array
     {
         $missing = [];
         foreach ($entries as $entry) {
-            $name = self::LIBRARY_ALIASES[$entry] ?? preg_replace('~\.php$~', '', $entry);
+            $name = preg_replace('~\.php$~', '', $entry);
             if (stripos($doc, $name) === false) {
                 $missing[] = $entry;
             }
