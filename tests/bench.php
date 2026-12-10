@@ -12,8 +12,9 @@
  * Two kinds of run, each repeated --runs times after one warm-up run:
  * - plain runs give the time of the whole request and the peak memory;
  * - traced runs pass &debug and time the debug messages the endpoint prints at each step, which split the
- *   request into stages. A stage starts at the first message that matches its pattern in STAGES. The traced
- *   runs print more and send no feed, so their stage times add up to a little more than a plain run.
+ *   request into stages. A stage starts at the first message that matches its pattern in STAGES, and the
+ *   benchmark stops if a traced run prints none. The traced runs print more and send no feed, so their stage
+ *   times add up to a little more than a plain run.
  * Only the endpoint and its debug messages are used, so the benchmark runs on any version of the application.
  */
 
@@ -71,8 +72,13 @@ for ($r = 0; $r < $runs; $r++) {
 
 $wall = array_column($plain, 'ms');
 $stages = [];
-foreach (array_keys(STAGES) as $name) {
-    $stages[$name] = median(array_map(static fn($t) => $t['stages'][$name] ?? 0.0, $traced));
+foreach (STAGES as $name => $pattern) {
+    $times = array_column(array_column($traced, 'stages'), $name);
+    if (count($times) < count($traced)) {
+        fwrite(STDERR, "No debug message matched $pattern, which starts the $name stage: update STAGES for this version of the application.\n");
+        exit(1);
+    }
+    $stages[$name] = median($times);
 }
 $result = [
     'php' => PHP_VERSION,
