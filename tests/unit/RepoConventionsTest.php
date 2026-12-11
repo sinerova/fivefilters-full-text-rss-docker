@@ -301,8 +301,9 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     // ---------------------------------------------------------------- 6. Dockerfile layer caching
 
     /**
-     * The slow stages must not read repository files (one edit would rebuild them), and repository files in
-     * the final stage must come after the runtime is copied in as one layer.
+     * The slow stages must not read repository files (one edit would rebuild them), by COPY, ADD or a bind
+     * mount of the build context, and repository files in the final stage must come after the runtime is
+     * copied in as one layer.
      *
      * @return string[]
      */
@@ -310,7 +311,8 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     {
         $stages = [];
         $current = null;
-        foreach (explode("\n", $dockerfile) as $line) {
+        // One line per instruction: a RUN's flags may follow a line continuation.
+        foreach (explode("\n", str_replace("\\\n", ' ', $dockerfile)) as $line) {
             if (preg_match('~^FROM\s+(--platform=(\S+)\s+)?\S+(\s+AS\s+(\S+))?~i', $line, $m)) {
                 $current = $m[4] ?? '(final)';
                 $stages[$current] = ['platform' => $m[2] ?? '', 'steps' => []];
@@ -320,10 +322,28 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         }
         $bad = [];
         $hostCopy = static fn($s) => in_array($s[0], ['COPY', 'ADD'], true) && !preg_match('~--from=~', $s[1]);
+        // RUN --mount of the build context: type bind (the default) without from=. Cache, tmpfs, secret and ssh
+        // mounts, and bind mounts of another stage or image, are fine.
+        $contextMount = static function (array $s): bool {
+            preg_match_all('~--mount=(\S+)~', $s[0] === 'RUN' ? $s[1] : '', $mounts);
+            foreach ($mounts[1] as $mount) {
+                $opts = [];
+                foreach (explode(',', $mount) as $opt) {
+                    [$key, $value] = array_pad(explode('=', $opt, 2), 2, '');
+                    $opts[strtolower($key)] = $value;
+                }
+                if (($opts['type'] ?? 'bind') === 'bind' && !isset($opts['from'])) {
+                    return true;
+                }
+            }
+            return false;
+        };
         foreach (['php-target', 'php-build', 'runtime-os'] as $slow) {
             foreach ($stages[$slow]['steps'] ?? [] as $s) {
                 if ($hostCopy($s)) {
                     $bad[] = "stage $slow copies a repository file:" . $s[1];
+                } elseif ($contextMount($s)) {
+                    $bad[] = "stage $slow mounts the build context:" . $s[1];
                 }
             }
         }
@@ -364,6 +384,15 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             'php-build must run on $BUILDPLATFORM (cross-compile, not emulation)',
             'final stage copies a repository file before the runtime layer: docker/php.ini /etc/php.ini',
             'sources-fetch copies a file that does not change the download before the download: Dockerfile /d',
+        ], self::dockerfileCachingViolations($df));
+
+        $df = "FROM --platform=\$BUILDPLATFORM php AS php-build\nRUN --mount=type=bind,source=docker,target=/d make\n"
+            . "FROM php AS runtime-os\nRUN \\\n    --mount=target=/x,source=app make\n"
+            . "RUN --mount=type=cache,target=/var/cache/apt --mount=from=php-build,source=/out,target=/o make\n"
+            . "FROM scratch\nCOPY --from=runtime-os / /\n";
+        $this->assertSame([
+            'stage php-build mounts the build context: --mount=type=bind,source=docker,target=/d make',
+            'stage runtime-os mounts the build context:      --mount=target=/x,source=app make',
         ], self::dockerfileCachingViolations($df));
     }
 

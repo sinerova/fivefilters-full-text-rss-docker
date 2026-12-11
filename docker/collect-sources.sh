@@ -5,10 +5,12 @@
 # Usage: collect-sources <dpkg admin dir of the image> <dir for source files> <dir for the lists>
 #
 # Each source package (its .dsc and every file the .dsc lists) comes from the Debian archive in
-# /etc/apt, where apt checks it against the signed Sources index. A version the archive no longer
-# carries comes from snapshot.debian.org instead, each file fetched by its SHA-1 and checked against
-# it. Every file a .dsc lists is then checked against the SHA-256 in that .dsc. The script fails if
-# any source package cannot be fetched completely, so a source image is never published incomplete.
+# /etc/apt, where apt checks it against the signed Sources index: all of them in one apt-get call, so
+# that apt downloads them in parallel, then one by one any that call did not fetch completely. A
+# version the archive no longer carries comes from snapshot.debian.org instead, each file fetched by
+# its SHA-1 and checked against it. Every file a .dsc lists is then checked against the SHA-256 in
+# that .dsc. The script fails if any source package cannot be fetched completely, so a source image
+# is never published incomplete.
 set -euo pipefail
 
 admin=$1 src_out=$2 meta_out=$3
@@ -40,8 +42,9 @@ verify_dsc() {
   [ "$n" -gt 0 ] || { echo "no Checksums-Sha256 field in $dsc" >&2; return 1; }
 }
 
+# apt-get source <package>=<version>..., in $src_out
 from_archive() {
-  (cd "$src_out" && apt-get source --download-only -qq -o Acquire::Retries=5 "$1=$2") </dev/null >"$work/apt.log" 2>&1
+  (cd "$src_out" && apt-get source --download-only -qq -o Acquire::Retries=5 "$@") </dev/null >"$work/apt.log" 2>&1
 }
 
 uri() { jq -rn --arg s "$1" '$s | @uri'; }
@@ -56,19 +59,27 @@ from_snapshot() {
   done < <(jq -r '.fileinfo | to_entries[] | "\(.key) \(.value[0].name)"' <<<"$json")
 }
 
+# All at once first. apt stops before downloading anything if one of them is not in the archive; the
+# loop below then fetches each package on its own.
+mapfile -t wanted < <(awk -F'\t' '{ print $1 "=" $2 }' "$work/sources")
+from_archive "${wanted[@]}" || echo "apt-get source did not fetch every package at once; fetching them one by one" >&2
+
 : > "$meta_out/SOURCES.tsv"
 while IFS=$'\t' read -r src ver; do
   dsc=$(dsc_path "$src" "$ver")
-  if from_archive "$src" "$ver" && [ -f "$dsc" ]; then
-    how=deb.debian.org
-  elif from_snapshot "$src" "$ver" && [ -f "$dsc" ]; then
-    how=snapshot.debian.org
-  else
-    echo "cannot fetch the source package $src $ver" >&2
-    cat "$work/apt.log" >&2
-    exit 1
+  how=deb.debian.org
+  if ! { [ -f "$dsc" ] && verify_dsc "$dsc" 2>/dev/null; }; then
+    if from_archive "$src=$ver" && [ -f "$dsc" ]; then
+      :
+    elif from_snapshot "$src" "$ver" && [ -f "$dsc" ]; then
+      how=snapshot.debian.org
+    else
+      echo "cannot fetch the source package $src $ver" >&2
+      cat "$work/apt.log" >&2
+      exit 1
+    fi
+    verify_dsc "$dsc" || { echo "source package $src $ver is incomplete or corrupt" >&2; exit 1; }
   fi
-  verify_dsc "$dsc" || { echo "source package $src $ver is incomplete or corrupt" >&2; exit 1; }
   printf '%s\t%s\t%s\n' "$src" "$ver" "$how" >> "$meta_out/SOURCES.tsv"
 done < "$work/sources"
 
