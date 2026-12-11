@@ -23,7 +23,8 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 - PHP `display_errors` is off. Errors go to the container log.
 - Response size, redirect, multipage, and entry limits apply (see [Configuration](CONFIGURATION.md#limits-and-timeouts)). Fetch concurrency is capped by `max_parallel_requests`.
 - The container runs with a read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, and CPU, memory, and PID limits in `compose.yml`.
-- The compose file binds the port to `127.0.0.1` by default. Rate limiting is not built in; add it at your reverse proxy.
+- The compose file binds the port to `127.0.0.1` by default.
+- nginx limits each client address to 32 concurrent PHP requests, 10 feed or extraction requests a second (bursts of 40) and 10 admin logins a minute, and answers `429` beyond that. Behind a reverse proxy every request has the proxy's address, so these become limits for all clients together: set per-client limits at the proxy.
 - The disk cache (`app/libraries/FileCache.php`) stores feed output as it was sent, one file per entry with a plain-text header. Nothing read from the writable cache volume is unserialized. Entries are written to a temporary file and renamed into place, with `0640` files and `0750` directories.
 - A health check requests PHP-FPM's ping through nginx, on a port (8081) that listens on loopback only.
 
@@ -37,6 +38,6 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 
 ## Scanning
 
-The image's Debian OS packages were scanned with Trivy 0.76 (`--severity HIGH,CRITICAL --ignore-unfixed`): 0 findings on the `amd64` image. Without `--ignore-unfixed`, an earlier scan of the same base found many HIGH findings with no fixed version available (for example in util-linux, openssl and sqlite) and one CRITICAL libxml2 finding (CVE-2026-6653) that the scan did not show as fixed. Those are residual risks that rebuilding does not remove. Trivy does not check the bundled PHP libraries. CI (`.github/workflows/ci.yml`) runs the same scan on every build, and on the published `:latest` image every week, and fails on any finding.
+The image's Debian OS packages were scanned with Trivy 0.77 (`--severity HIGH,CRITICAL --ignore-unfixed`): 0 findings on the `amd64` image. Without `--ignore-unfixed`, an earlier scan of the same base found many HIGH findings with no fixed version available (for example in util-linux, openssl and sqlite) and one CRITICAL libxml2 finding (CVE-2026-6653) that the scan did not show as fixed. Those are residual risks that rebuilding does not remove. Trivy does not check the bundled PHP libraries. CI (`.github/workflows/ci.yml`) runs the same scan on every build, and on the published `:latest` image every week, and fails on any finding.
 
 The threat model from before the hardening work is in [INVESTIGATION.md](INVESTIGATION.md).

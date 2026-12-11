@@ -43,5 +43,5 @@ This image is a maintained fork of the discontinued `heussd/fivefilters-full-tex
 - PHP is compiled without GNU Readline, and with no readline library at all (see [LICENSING.md](LICENSING.md#php-and-debian-packages)).
 - Zend_Cache (Zend Framework 1) was replaced by a small file cache (`app/libraries/FileCache.php`) that stores the output as it was sent, so nothing read from the cache volume is unserialized. Under PHP-FPM the entry is written after the response has been sent.
 - Redirects are resolved as a browser resolves them, the transfers of one request share connections and TLS sessions, and every request checks that its connection is to the checked address.
-- Image size: about 741 MB (uncompressed) before, about 304 MB now (`ftr:test`, amd64). Build toolchain and dev headers are purged from the runtime stage.
+- Image size: about 741 MB (uncompressed) before, about 146 MB now (`ftr:test`, amd64). Build toolchain and dev headers are purged from the runtime stage.
 - Image name defaults to `ghcr.io/sinerova/fivefilters-full-text-rss` (`IMAGE`). The OCI `source` label defaults to this repository's URL and can be overridden with `--build-arg IMAGE_SOURCE=<url>`.
