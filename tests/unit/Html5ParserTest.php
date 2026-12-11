@@ -79,6 +79,13 @@ x</pre><script>if (a < b && c) {}</script><textarea>&lt;/textarea&gt;</textarea>
         $this->assertSame('<p>a<br>b<img src="x.png"></p><pre>x</pre><script>if (a < b && c) {}</script><textarea>&lt;/textarea&gt;</textarea>', $out);
     }
 
+    /** The parser keeps a control character from a character reference; the XSS filter drops a URL that has one. */
+    public function testXssFilterDropsUrlsWithEmbeddedControlCharacters(): void
+    {
+        $out = HtmlSanitizer::clean('<a href="java&#1;script:alert(1)">a</a><img src="http://a.example/&#127;x"><a href="https://ok.example/p">ok</a>');
+        $this->assertSame('<a>a</a><img><a href="https://ok.example/p">ok</a>', $out);
+    }
+
     public function testDeepNestingIsSerializedWithoutRecursion(): void
     {
         $html = str_repeat('<div>', 5000) . 'deep' . str_repeat('</div>', 5000);

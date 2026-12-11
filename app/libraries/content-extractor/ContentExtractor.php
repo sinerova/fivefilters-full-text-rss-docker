@@ -803,7 +803,7 @@ class ContentExtractor
 					}
 				}
 			}
-			if ($rule === null && (self::hasToken($class, 'entry-unrelated') || self::hasToken($class, 'instapaper_ignore'))) {
+			if ($rule === null && $class !== '' && (self::hasToken($class, 'entry-unrelated') || self::hasToken($class, 'instapaper_ignore'))) {
 				$rule = '.entry-unrelated,.instapaper_ignore elements';
 			}
 			if ($rule === null && str_contains((string)$el->getAttribute('style'), 'display:none')) {
@@ -813,8 +813,10 @@ class ContentExtractor
 				$found['strip'][$rule][] = $el;
 				continue;
 			}
-			foreach (array('hentry', 'instapaper_title', 'instapaper_body') as $token) {
-				if (self::hasToken($class, $token)) $found[$token][] = $el;
+			if ($class !== '') {
+				foreach (array('hentry', 'instapaper_title', 'instapaper_body') as $token) {
+					if (self::hasToken($class, $token)) $found[$token][] = $el;
+				}
 			}
 			if ($el->getAttribute('itemprop') === 'articleBody') $found['articleBody'][] = $el;
 			if ($name === 'a' && self::hasToken($el->getAttribute('rel'), 'author')) {

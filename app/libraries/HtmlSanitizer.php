@@ -190,6 +190,8 @@ final class HtmlSanitizer
 	{
 		// The URL parser ignores leading and trailing C0 controls and spaces, and removes tabs and newlines.
 		$url = str_replace(array("\t", "\n", "\r"), '', trim($url, "\x00..\x20"));
+		// No legitimate URL has another control character in it: drop it rather than guess how it is read.
+		if (preg_match('/[\x00-\x1f\x7f]/', $url)) return false;
 		if (!preg_match('/^([a-z][a-z0-9+.\-]*):/i', $url, $m)) return true;
 		return in_array(strtolower($m[1]), $schemes, true);
 	}

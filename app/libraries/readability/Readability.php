@@ -26,7 +26,7 @@
 * footnotes, the body restored for another pass), which also no longer serializes and parses
 * the article again. Loops that removed nodes from live node lists walk the tree or a copy
 * of the list instead, with the same results. cleanConditionally() reads each element's
-* text once.
+* text once, and getInnerText() reads textContent once (it read it three times).
 *
 * Differences between the PHP port and the original
 * ------------------------------------------------------
@@ -832,17 +832,9 @@ class Readability
 	* @return string
 	**/
 	public function getInnerText($e, $normalizeSpaces=true) {
-		if (!isset($e->textContent) || $e->textContent == '') {
-			return '';
-		}
-
-		$textContent = trim($e->textContent);
-
-		if ($normalizeSpaces) {
-			return preg_replace($this->regexps['normalize'], ' ', $textContent);
-		} else {
-			return $textContent;
-		}
+		// Each read of textContent builds the text of the whole subtree again, so read it once. ($e can be null.)
+		$textContent = trim((string)($e->textContent ?? ''));
+		return $normalizeSpaces ? preg_replace($this->regexps['normalize'], ' ', $textContent) : $textContent;
 	}
 
 	/**
