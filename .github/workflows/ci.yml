@@ -1,0 +1,126 @@
+# Builds the image once and checks it: PHPUnit inside the image, the container smoke test, a Trivy scan, and,
+# when the build changes, the source image. Every Monday it also scans the published :latest image, which can
+# become vulnerable without a change here. See tests/README.md and docs/HARDENING.md, "Scanning".
+#
+# No secrets: the token can only read the repository, and pull requests from forks get the same.
+# Actions are pinned to commits (Dependabot updates them, see .github/dependabot.yml).
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # to compare with the base below
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ftr:ci
+          cache-from: type=gha,scope=image
+          cache-to: type=gha,mode=max,scope=image
+
+      - name: Cache the test suite's Composer packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/vendor
+          key: composer-${{ hashFiles('tests/composer.lock') }}
+
+      # The image's PHP has no phar, so Composer runs in its own image, for the image's PHP version.
+      - name: Install the test suite's Composer packages
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/tests:/app" -w /app \
+            composer:2.11.3@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 \
+            install --no-interaction --no-progress --ignore-platform-reqs
+
+      # On the image's PHP, with the fixture server; a skipped test fails the run (no fixture server, no test).
+      - name: PHPUnit in the image
+        run: |
+          docker run --rm --user root --entrypoint sh -v "$PWD:/repo" ftr:ci -c \
+            'cd /repo/tests; php -S 127.0.0.1:8082 -t fixtures fixtures/router.php >/dev/null 2>&1 & sleep 1; php vendor/bin/phpunit --fail-on-skipped'
+
+      - name: Container smoke test
+        run: tests/container/smoke.sh ftr:ci
+
+      - name: Scan the image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ftr:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Did the build change?
+        id: changes
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
+            || git diff --name-only "$BASE" "$GITHUB_SHA" | grep -qE '^(Dockerfile$|docker-bake\.hcl$|docker/)'; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the source image
+        if: steps.changes.outputs.build == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: sources
+          platforms: linux/amd64
+          load: true
+          tags: ftr:ci-source
+          cache-from: |
+            type=gha,scope=image
+            type=gha,scope=sources
+          cache-to: type=gha,mode=max,scope=sources
+
+      - name: Check the source image
+        if: steps.changes.outputs.build == 'true'
+        run: tests/container/sources-check.sh ftr:ci ftr:ci-source linux/amd64
+
+  scan-published:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image name from docker-bake.hcl
+        id: image
+        run: echo "name=$(sed -n '/^variable "IMAGE"/,/^}/s/^[[:space:]]*default = "\(.*\)"$/\1/p' docker-bake.hcl)" >> "$GITHUB_OUTPUT"
+
+      - name: Scan the published image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.image.outputs.name }}:latest
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
