@@ -519,8 +519,7 @@ $options->content_type_exc = array(
 // ----------------------
 // Spread cache files over different directories (only used if caching is enabled).
 // Used to prevent large number of files in one directory.
-// This corresponds to Zend_Cache's hashed_directory_level
-// see http://framework.zend.com/manual/en/zend.cache.backends.html
+// The number of levels of subdirectories (0 to 8) that cache files are spread over.
 // It's best not to change this if you're unsure.
 $options->cache_directory_level = 0;
 

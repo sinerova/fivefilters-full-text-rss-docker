@@ -6,7 +6,6 @@ automated dependency scanner covers these (they are vendored, not installed by C
 | Library | Bundled version | Source | Licence | Advisories found | Status |
 |---|---|---|---|---|---|
 | SimplePie | 1.9.0 (without `library/`, the deprecated underscore class names and `SIMPLEPIE_*` constants, removed 2026-12-02; `autoloader.php` carries a dated note; `src/IRI.php` no longer uses null as an array offset, a PHP 8.5 deprecation, 2026-12-02, also with a dated note) | github.com/simplepie/simplepie | BSD-3-Clause; `src/HTTP/Response.php` is MIT (PHP-FIG). Texts in `LICENSES/`, copied from upstream tag 1.9.0 (the file headers carry SPDX tags only) | CVE-2026-111234 (file:// read via redirects or autodiscovery, reported for versions <= 1.9.0). Advisories: NVD, VulnCheck, GHSA-9fwh-fc64-58p8. | Exploitability in this deployment: **not verified**. Fixed version: **not verified**. Feeds are fetched through `SimplePie_HumbleHttpAgent`, and `tests/unit/SimplePieFileSchemeTest.php` checks that it rejects non-HTTP(S) schemes; that test does not establish exploitability either way. |
-| Zend Framework 1 (Cache only) | 2012–2015 code | zf1 | BSD-3 | None found for Zend_Cache. ZF1 is end of life. | Unverified. Metadata `unserialize()` is restricted with `allowed_classes => false` (2026-12-08) on cache files under the writable cache volume. |
 | Text_LanguageDetect | SVN 2012 | pear.php.net (github.com/pear/Text_LanguageDetect) | BSD, code and data (`lang.dat`, `unicode_blocks.dat`); bundled text is the 3-clause wording (see below) | None found | Unverified. `unserialize()` on the read-only `lang.dat` model is restricted with `allowed_classes => false` (2026-12-08). |
 | Readability (PHP port) | 1.7.1 port | FiveFilters | Apache-2.0 (`Readability.php` header; text in `app/LICENSE-Apache-2.0.txt`). Changes made in this fork are listed with dates in the header of `Readability.php` | None found | Unverified. Old upstream code, ported to PHP's `Dom\` classes (2026-12-10). Output passes through the XSS filter (`HtmlSanitizer.php`). |
 | FeedWriter (upstream) | v1.1.2, commit `b32ed2a68e612a1f6045d00d342df6928ecfecad` (signed tag, verified by GitHub) | github.com/mibe/FeedWriter | GPL-3.0-or-later (`COPYING`) | None found | Replaces the unversioned 2008 copy. Four PHP 8.4 signature fixes are listed in `app/libraries/feedwriter/upstream/NOTICE.md`. RSS 2.0 only; JSON/JSONP output is app code. Covered by `tests/unit/FeedWriterTest.php` and `tests/integration/FeedOutputTest.php`. |
@@ -28,12 +27,17 @@ These files in `app/libraries/` are original code (AGPL-3.0, like the rest of th
 | `JsonLd.php` | Title, author and date from JSON-LD | Pure function with no state. Script count, bytes, depth and entity count capped. Values reduced to plain text. |
 | `HtmlSanitizer.php` | HTML parsing and serialization, and the XSS filter (`xss_filter`) | One parser entry point for the application: PHP's HTML5 parser (`Dom\HTMLDocument`), or libxml's when a site config asks for it. Serializes by copying into a new document, iteratively, so any depth works. The filter is an allowlist of elements, attributes and URL schemes. Covered by `tests/unit/Html5ParserTest.php` and `tests/integration/XssSanitizerCorpusTest.php`. |
 | `HtmlToText.php` | `&content=text` | Emits only text nodes, alt text and absolute link targets. Depth capped. Reads the extracted DOM directly. |
+| `FileCache.php` | Disk cache of feed output (`caching`), and `cleancache.php` | One file per entry: a header line with the expiry time and the payload length, then the payload. Nothing read from the writable cache volume is unserialized. Written to a temporary file and renamed into place; files `0640`, directories `0750`. A damaged or truncated entry is a miss. `clean()` removes expired and damaged entries, interrupted writes, and the files Zend_Cache left in the same directories. Covered by `tests/unit/FileCacheTest.php`. |
 
 ## Removed libraries
 
 On 2026-12-10 masterminds/html5 2.12.0 (HTML5 parser and serializer) and htmLawed 1.2.15 (XSS filter)
 were removed, with `readability/JSLikeHTMLElement.php`. PHP's own `Dom\HTMLDocument` (since PHP 8.4)
 parses and serializes HTML5, and `HtmlSanitizer.php` filters it.
+
+The same day Zend_Cache from Zend Framework 1 (2012–2015 code, end of life, BSD-3) was removed.
+`FileCache.php` replaces it. Zend_Cache kept its metadata as `unserialize()`d files on the writable cache
+volume; FileCache reads nothing that way.
 
 ## Change made during this review
 

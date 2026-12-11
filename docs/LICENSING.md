@@ -20,7 +20,6 @@ This repository has several parts, and each has its own licence. The image carri
 ## Bundled components
 
 - FeedWriter (`app/libraries/feedwriter/upstream/`): GPL-3.0-or-later, mibe/FeedWriter v1.1.2 (`COPYING`, `NOTICE.md`).
-- Zend Framework 1, Cache only (`app/libraries/Zend/`): New BSD (`LICENSE.txt`).
 - SimplePie 1.9.0 (`app/libraries/simplepie/`): BSD-3-Clause, and MIT for `src/HTTP/Response.php` (PHP-FIG). Texts in `LICENSES/`, as shipped upstream.
 - Apache-2.0 components: Readability (`app/libraries/readability/Readability.php`), Rolling Curl (`app/libraries/humble-http-agent/RollingCurl.php`) and Bootstrap 2.0.3 (`app/css/`, `app/js/`). Licence text: [`app/LICENSE-Apache-2.0.txt`](../app/LICENSE-Apache-2.0.txt). Files changed in this fork say so in their header.
 - CodeMirror 2.31/2.32 (`app/admin/codemirror/`): MIT (`LICENSE`).

@@ -573,7 +573,6 @@ if (!defined('_FF_FTR_INDEX')) {
 	<p>Depending on your configuration, these <strong>secondary</strong> components may also be used:</p> 
 	<ul>
 		<li><a href="http://code.google.com/p/rolling-curl/">Rolling Curl</a></li>
-		<li><a href="http://framework.zend.com/manual/en/zend.cache.introduction.html">Zend Cache</a></li>
 		<li><a href="http://pear.php.net/package/Text_LanguageDetect">Text_LanguageDetect</a> or <a href="https://github.com/lstrojny/php-cld">PHP-CLD</a> if available</li>
 	</ul>
 
@@ -614,7 +613,6 @@ if (!defined('_FF_FTR_INDEX')) {
 		<li>SimplePie: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>
 		<li>FeedWriter (mibe/FeedWriter v1.1.2): <a href="http://www.gnu.org/licenses/gpl-3.0.html">GPL v3</a></li>
 		<li>Humble HTTP Agent: <a href="http://en.wikipedia.org/wiki/Affero_General_Public_License">AGPL v3</a></li>
-		<li>Zend: <a href="http://framework.zend.com/license/new-bsd">New BSD</a></li>
 		<li>Rolling Curl: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
 		<li>Text_LanguageDetect: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>
 		<li>jQuery: <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>

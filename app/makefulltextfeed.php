@@ -46,7 +46,7 @@ if (_FF_FTR_MODE === 'simple') {
 // set include path
 set_include_path(realpath(dirname(__FILE__).'/libraries').PATH_SEPARATOR.get_include_path());
 // Autoloading of classes allows us to include files only when they're
-// needed. If we've got a cached copy, for example, only Zend_Cache is loaded.
+// needed. If we've got a cached copy, for example, only FileCache is loaded.
 function autoload($class_name) {
 	static $dir = null;
 	if ($dir === null) $dir = dirname(__FILE__).'/libraries/';
@@ -67,8 +67,8 @@ function autoload($class_name) {
 		'SimplePie_HumbleHttpAgent' => 'humble-http-agent/SimplePie_HumbleHttpAgent.php',
 		'CookieJar' => 'humble-http-agent/CookieJar.php',
 		'HumbleHttpAgentDummy' => 'humble-http-agent/HumbleHttpAgentDummy.php',
-		// Include Zend Cache to improve performance (cache results)
-		'Zend_Cache' => 'Zend/Cache.php',
+		// Disk cache of results
+		'FileCache' => 'FileCache.php',
 		// Language detect
 		'Text_LanguageDetect' => 'language-detect/LanguageDetect.php',
 		// HTML parsing, serialization and the XSS filter (xss_filter)
@@ -1344,9 +1344,6 @@ if ($debug_mode) {
 }
 */
 if (!$debug_mode) {
-	// If $callback is set, $format also == 'json'. Buffer the body so generateFeed() can send its headers
-	// (Content-Type, nosniff) before any output: echoing "$callback(" first made them fail silently.
-	if ($callback) ob_start();
 	if ($format == 'json') $output->setFormat(($callback === null) ? JSON : JSONP);
 	$add_to_cache = $options->caching;
 	// is smart cache mode enabled?
@@ -1370,24 +1367,19 @@ if (!$debug_mode) {
 			}
 		}
 	}
+	// do not cache - in case of temporary server glitch at source URL
+	if ($accept === 'html' && $item_count == 0) $add_to_cache = false;
+	// Buffered, so that generateFeed() sends its headers (Content-Type, nosniff) before any output (echoing
+	// "$callback(" first made them fail silently), and so that the feed can be cached without the JSONP wrapper.
+	// If $callback is set, $format also == 'json'.
+	ob_start();
+	$output->generateFeed();
+	$_body = ob_get_clean();
+	echo ($callback) ? "$callback($_body);" : $_body;
 	if ($add_to_cache) {
-		ob_start();
-		$output->generateFeed();
-		$output = ob_get_contents();
-		ob_end_clean();
-		if ($accept === 'html' && $item_count == 0) {
-			// do not cache - in case of temporary server glitch at source URL
-		} else {
-			$cache = get_cache();
-			if ($add_to_cache) $cache->save($output, $cache_id);
-		}
-		echo $output;
-	} else {
-		$output->generateFeed();
-	}
-	if ($callback) {
-		$_body = ob_get_clean();
-		echo "$callback($_body);";
+		// Under PHP-FPM, the response goes to the client first, then the cache is written (and now and then cleaned).
+		if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+		get_cache()->save($_body, $cache_id);
 	}
 }
 
@@ -1868,29 +1860,8 @@ function get_cache() {
 	global $options, $valid_key;
 	static $cache = null;
 	if ($cache === null) {
-		$frontendOptions = array(
-			'lifetime' => $options->cache_time*60, // cache lifetime
-			'automatic_serialization' => false,
-			'write_control' => false,
-			'automatic_cleaning_factor' => $options->cache_cleanup,
-			'ignore_user_abort' => false
-		);
-		$_cdir = ($valid_key) ? $options->cache_dir.'/rss-with-key/' : $options->cache_dir.'/rss/';
-		if (!is_dir($_cdir)) {
-			@mkdir($_cdir, 0750, true);
-		}
-		$backendOptions = array(
-			'cache_dir' => $_cdir, // directory where to put the cache files
-			'file_locking' => true,
-			'read_control' => true,
-			'read_control_type' => 'strlen',
-			'hashed_directory_level' => $options->cache_directory_level,
-			'hashed_directory_perm' => 0750,
-			'cache_file_perm' => 0640,
-			'file_name_prefix' => 'ff'
-		);
-		// getting a Zend_Cache_Core object
-		$cache = Zend_Cache::factory('Core', 'File', $frontendOptions, $backendOptions);
+		$_cdir = $options->cache_dir.(($valid_key) ? '/rss-with-key' : '/rss');
+		$cache = new FileCache($_cdir, $options->cache_time*60, (int)$options->cache_directory_level, (int)$options->cache_cleanup);
 	}
 	return $cache;
 }

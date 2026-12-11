@@ -26,7 +26,6 @@ final class LicenceFilesTest extends TestCase
             'SimplePie: BSD-3-Clause' => ['libraries/simplepie/LICENSES/BSD-3-Clause.txt', 'Redistributions of source code must retain'],
             'SimplePie src/HTTP/Response.php: MIT' => ['libraries/simplepie/LICENSES/MIT.txt', 'Permission is hereby granted'],
             'CodeMirror: MIT' => ['admin/codemirror/LICENSE', 'Marijn Haverbeke'],
-            'Zend: BSD' => ['libraries/Zend/LICENSE.txt', 'Redistributions of source code must retain'],
             'FeedWriter: GPL-3.0' => ['libraries/feedwriter/upstream/COPYING', 'GNU GENERAL PUBLIC LICENSE'],
             'Text_LanguageDetect: BSD' => ['libraries/language-detect/LICENSE-BSD-3-Clause.txt', 'Redistributions of source code must retain'],
         ];
@@ -132,7 +131,6 @@ final class LicenceFilesTest extends TestCase
             'SimplePie' => ['SimplePie', 'BSD'],
             'FeedWriter' => ['FeedWriter', 'GPL v3'],
             'Humble HTTP Agent' => ['Humble HTTP Agent', 'AGPL v3'],
-            'Zend' => ['Zend', 'New BSD'],
             'Rolling Curl' => ['Rolling Curl', 'Apache License v2'],
             'Text_LanguageDetect' => ['Text_LanguageDetect', 'BSD'],
             'jQuery' => ['jQuery', 'MIT'],
