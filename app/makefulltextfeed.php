@@ -46,7 +46,7 @@ if (_FF_FTR_MODE === 'simple') {
 // set include path
 set_include_path(realpath(dirname(__FILE__).'/libraries').PATH_SEPARATOR.get_include_path());
 // Autoloading of classes allows us to include files only when they're
-// needed. If we've got a cached copy, for example, only Zend_Cache is loaded.
+// needed. If we've got a cached copy, for example, only FileCache is loaded.
 function autoload($class_name) {
 	static $dir = null;
 	if ($dir === null) $dir = dirname(__FILE__).'/libraries/';
@@ -67,14 +67,12 @@ function autoload($class_name) {
 		'SimplePie_HumbleHttpAgent' => 'humble-http-agent/SimplePie_HumbleHttpAgent.php',
 		'CookieJar' => 'humble-http-agent/CookieJar.php',
 		'HumbleHttpAgentDummy' => 'humble-http-agent/HumbleHttpAgentDummy.php',
-		// Include Zend Cache to improve performance (cache results)
-		'Zend_Cache' => 'Zend/Cache.php',
+		// Disk cache of results
+		'FileCache' => 'FileCache.php',
 		// Language detect
 		'Text_LanguageDetect' => 'language-detect/LanguageDetect.php',
-		// HTML5 PHP (can't be used unless PHP version is >= 5.3)
-		'Masterminds\HTML5' => 'html5php/HTML5.php',		
-		// htmLawed - used if XSS filter is enabled (xss_filter)
-		'htmLawed' => 'htmLawed/htmLawed.php',
+		// HTML parsing, serialization and the XSS filter (xss_filter)
+		'HtmlSanitizer' => 'HtmlSanitizer.php',
 		// Disable SimplePie sanitization
 		'DisableSimplePieSanitize' => 'DisableSimplePieSanitize.php',
 		// Host matching for the allowed_hosts option
@@ -96,7 +94,6 @@ function autoload($class_name) {
 }
 spl_autoload_register('autoload');
 require dirname(__FILE__).'/libraries/simplepie/autoloader.php';
-require dirname(__FILE__).'/libraries/html5php/autoloader.php';
 
 ////////////////////////////////
 // Load config file
@@ -914,7 +911,7 @@ foreach ($items as $key => $item) {
 			// if user has asked to see parsed HTML, show it and exit.
 			if ($debug_show_parsed_html) {
 				debug("Here's the full HTML after it's been parsed by Full-Text RSS:");
-				die(make_html($readability->dom->documentElement));
+				die(HtmlSanitizer::toHtml($readability->dom->documentElement, false));
 			}
 			// is this a native ad?
 			if ($extract_result && $extractor->isNativeAd()) {
@@ -1019,8 +1016,8 @@ foreach ($items as $key => $item) {
 				// did we successfully deal with this multi-page article?
 				if (empty($multi_page_content)) {
 					debug('Failed to extract all parts of multi-page article, so not going to include them');
-					$_page = $readability->dom->createElement('p');
-					$_page->innerHTML = '<em>This article appears to continue on subsequent pages which we could not extract</em>';
+					$_page = $readability->createElement('p');
+					$_page->appendChild($readability->createElement('em'))->textContent = 'This article appears to continue on subsequent pages which we could not extract';
 					$multi_page_content[] = $_page;
 				}
 				foreach ($multi_page_content as $_page) {
@@ -1072,39 +1069,29 @@ foreach ($items as $key => $item) {
 			}
 			// normalise
 			$content_block->normalize();
-			// remove empty text nodes (iterate backwards so live DOMNodeList mutation does not skip siblings)
-			for ($_i = $content_block->childNodes->length - 1; $_i >= 0; $_i--) {
-				$_n = $content_block->childNodes->item($_i);
-				if ($_n->nodeType === XML_TEXT_NODE && trim($_n->textContent) == '') {
-					$content_block->removeChild($_n);
-				}
+			// remove empty text nodes
+			foreach (iterator_to_array($content_block->childNodes) as $_n) {
+				if ($_n->nodeType === XML_TEXT_NODE && trim($_n->textContent) == '') $_n->remove();
 			}
 			// remove nesting: <div><div><div><p>test</p></div></div></div> = <p>test</p>
 			while ($content_block->childNodes->length == 1 && $content_block->firstChild->nodeType === XML_ELEMENT_NODE) {
 				// only follow these tag names
-				if (!in_array(strtolower($content_block->tagName), array('div', 'article', 'section', 'header', 'footer'))) break;
-				//$html = $content_block->firstChild->innerHTML; // FTR 2.9.5
+				if (!in_array($content_block->localName, array('div', 'article', 'section', 'header', 'footer'))) break;
 				$content_block = $content_block->firstChild;
 			}
-			// convert content block to HTML string
+			// the output is the content of these elements, and the element itself otherwise
 			// Need to preserve things like body: //img[@id='feature']
-			if (in_array(strtolower($content_block->tagName), array('div', 'article', 'section', 'header', 'footer', 'li', 'td'))) {
-				//$html = $content_block->innerHTML;
-				$html = make_html($content_block, true); // true = innerHTML
-			//} elseif (in_array(strtolower($content_block->tagName), array('td', 'li'))) {
-			//	$html = '<div>'.$content_block->innerHTML.'</div>';
-			} else {
-				//$html = $content_block->ownerDocument->saveXML($content_block); // essentially outerHTML
-				$html = make_html($content_block); // outerHTML
+			$content_inner = in_array($content_block->localName, array('div', 'article', 'section', 'header', 'footer', 'li', 'td'));
+			// post-processing cleanup: empty paragraphs, and links if asked to
+			foreach (iterator_to_array($content_block->getElementsByTagName('p')) as $_p) {
+				if (!$_p->hasAttributes() && $_p->firstElementChild === null && preg_match('/^[\s\h\v]*$/u', $_p->textContent)) $_p->remove();
 			}
-			//unset($content_block);
-			// post-processing cleanup
-			$html = preg_replace('!<p>[\s\h\v]*</p>!u', '', $html);
-			$html = str_replace('<p>&nbsp;</p>', '', $html);
 			if ($links == 'remove') {
-				$html = preg_replace('!<a\s+[^>]*>!', '', $html);
-				$html = preg_replace('!</a>!', '', $html);
+				foreach (iterator_to_array($content_block->getElementsByTagName('a')) as $_a) {
+					$_a->replaceWith(...iterator_to_array($_a->childNodes));
+				}
 			}
+			unset($_n, $_p, $_a);
 			// get text sample for language detection
 			$_og = $item_opengraph;
 			$text_sample = '';
@@ -1116,8 +1103,10 @@ foreach ($items as $key => $item) {
 			}
 			$text_sample .= mb_substr($content_block->textContent, 0, 3000);
 			unset($_og);
-			$html = make_substitutions($options->message_to_prepend).$html;
-			$html .= make_substitutions($options->message_to_append);
+			// the output is serialized from $content_block below, between these messages
+			$html = null;
+			$prepend = make_substitutions($options->message_to_prepend);
+			$append = make_substitutions($options->message_to_append);
 		}
 	}
 
@@ -1146,30 +1135,36 @@ foreach ($items as $key => $item) {
 	
 	if ($content_text_width !== null) {
 		// Plain text output (&content=text, &content=text80). The converter reads the DOM and emits only text,
-		// alt text and link targets, so nothing needs filtering afterwards. It runs on the unfiltered HTML
-		// on purpose: htmLawed leaves the text of style elements behind, which would show up as stray CSS.
-		$html = HtmlToText::convert($html, $content_text_width);
+		// alt text and link targets, so nothing needs filtering afterwards, and it reads the extracted DOM itself.
+		if ($html === null) {
+			$html = implode("\n\n", array_filter(array(
+				HtmlToText::convert($prepend, $content_text_width),
+				HtmlToText::fromNode($content_block, $content_inner, $content_text_width),
+				HtmlToText::convert($append, $content_text_width),
+			), 'strlen'));
+		} else {
+			$html = HtmlToText::convert($html, $content_text_width);
+		}
 		// An RSS description is HTML by specification, and readers render it. Text that came from escaped
 		// markup on the page (&lt;img onerror=...&gt;) is now literal markup, so escape it again for the feed.
 		// JSON is data and keeps the raw text.
 		if ($format != 'json') {
 			$html = htmlspecialchars($html, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');
 		}
+	} elseif ($html === null) {
+		// extracted content: the XSS filter, if on, works as it serializes
+		if ($xss_filter) {
+			debug('Filtering HTML to remove XSS');
+			$html = HtmlSanitizer::clean($prepend).HtmlSanitizer::toHtml($content_block, true, $content_inner).HtmlSanitizer::clean($append);
+		} else {
+			$html = $prepend.HtmlSanitizer::toHtml($content_block, false, $content_inner).$append;
+		}
 	} elseif ($xss_filter) {
 		// filter xss?
 		debug('Filtering HTML to remove XSS');
-		// htmLawed drops denied tags but keeps their text, so remove style and template blocks whole first.
-		$html = preg_replace('!<(style|template)\b[^>]*>.*?</\1\s*>!is', '', $html) ?? $html;
-		$html = htmLawed::hl($html, array(
-			'safe' => 1,
-			'elements' => '*-style-link-meta-form-input-button-select-textarea-template-noscript-base',
-			'schemes' => 'href: http, https, mailto; *: http, https',
-			'deny_attribute' => 'style',
-			'hook_tag' => 'ftr_sanitize_html_tag',
-			'comment' => 1,
-			'cdata' => 1,
-		));
+		$html = HtmlSanitizer::clean($html);
 	}
+	unset($prepend, $append, $content_inner);
 
 	// add content
 	if ($options->summary === true) {
@@ -1179,7 +1174,7 @@ foreach ($items as $key => $item) {
 			$summary = $html;
 		} else {
 			// Try to get first few paragraphs
-			if (isset($content_block) && ($content_block instanceof DOMElement)) {
+			if (isset($content_block) && ($content_block instanceof Dom\Element)) {
 				$_paras = $content_block->getElementsByTagName('p');
 				foreach ($_paras as $_para) {
 					$summary .= preg_replace("/[\n\r\t ]+/", ' ', $_para->textContent).' ';
@@ -1349,9 +1344,6 @@ if ($debug_mode) {
 }
 */
 if (!$debug_mode) {
-	// If $callback is set, $format also == 'json'. Buffer the body so generateFeed() can send its headers
-	// (Content-Type, nosniff) before any output: echoing "$callback(" first made them fail silently.
-	if ($callback) ob_start();
 	if ($format == 'json') $output->setFormat(($callback === null) ? JSON : JSONP);
 	$add_to_cache = $options->caching;
 	// is smart cache mode enabled?
@@ -1375,24 +1367,19 @@ if (!$debug_mode) {
 			}
 		}
 	}
+	// do not cache - in case of temporary server glitch at source URL
+	if ($accept === 'html' && $item_count == 0) $add_to_cache = false;
+	// Buffered, so that generateFeed() sends its headers (Content-Type, nosniff) before any output (echoing
+	// "$callback(" first made them fail silently), and so that the feed can be cached without the JSONP wrapper.
+	// If $callback is set, $format also == 'json'.
+	ob_start();
+	$output->generateFeed();
+	$_body = ob_get_clean();
+	echo ($callback) ? "$callback($_body);" : $_body;
 	if ($add_to_cache) {
-		ob_start();
-		$output->generateFeed();
-		$output = ob_get_contents();
-		ob_end_clean();
-		if ($accept === 'html' && $item_count == 0) {
-			// do not cache - in case of temporary server glitch at source URL
-		} else {
-			$cache = get_cache();
-			if ($add_to_cache) $cache->save($output, $cache_id);
-		}
-		echo $output;
-	} else {
-		$output->generateFeed();
-	}
-	if ($callback) {
-		$_body = ob_get_clean();
-		echo "$callback($_body);";
+		// Under PHP-FPM, the response goes to the client first, then the cache is written (and now and then cleaned).
+		if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+		get_cache()->save($_body, $cache_id);
 	}
 }
 
@@ -1526,8 +1513,14 @@ function validate_url($url) {
 }
 
 function get_base_url($dom, $url=null) {
-	$xpath = new DOMXPath($dom);
-	$base = @$xpath->evaluate('string(//head/base/@href)', $dom);
+	// the first <base href> in <head>
+	$base = '';
+	foreach ($dom->getElementsByTagName('base') as $e) {
+		if ($e->hasAttribute('href') && $e->parentElement?->localName === 'head') {
+			$base = $e->getAttribute('href');
+			break;
+		}
+	}
 	if (!$base) return false;
 	if (isset($url) && !preg_match('!^https?://!i', $base)) {
 		$base = make_absolute_str($url, $base);
@@ -1689,27 +1682,32 @@ function convert_to_utf8($html, $header=null) {
 	return $html;
 }
 
+// Parse a base URL for the make_absolute functions. A '//' in its path (used to prevent URLs from resolving
+// properly) is made '/'. Returns null if it is not a valid URL.
+function parse_base_url($base) {
+	if ($base instanceof Uri\WhatWg\Url) return $base;
+	$base = Uri\WhatWg\Url::parse((string)$base);
+	if ($base !== null && str_contains($base->getPath(), '//')) {
+		$base = $base->withPath(preg_replace('!//+!', '/', $base->getPath()));
+	}
+	return $base;
+}
+// Resolve $url against $base (from parse_base_url()) as a browser does. Returns false if that fails.
+function resolve_url($base, $url) {
+	$absolute = ($base === null) ? null : Uri\WhatWg\Url::parse($url, $base);
+	return ($absolute === null) ? false : $absolute->toAsciiString();
+}
 function make_absolute($base, $elem) {
-	$base = new \SimplePie\IRI($base);
-	// remove '//' in URL path (used to prevent URLs from resolving properly)
-	// TODO: check if this is still the case
-	if (isset($base->path)) $base->path = preg_replace('!//+!', '/', $base->path);
+	$base = parse_base_url($base);
+	if ($base === null) return;
 	foreach(array('a'=>'href', 'img'=>'src') as $tag => $attr) {
-		$elems = $elem->getElementsByTagName($tag);
-		for ($i = $elems->length-1; $i >= 0; $i--) {
-			$e = $elems->item($i);
-			//$e->parentNode->replaceChild($articleContent->ownerDocument->createTextNode($e->textContent), $e);
-			make_absolute_attr($base, $e, $attr);
-		}
-		if (strtolower($elem->tagName) == $tag) make_absolute_attr($base, $elem, $attr);
+		foreach ($elem->getElementsByTagName($tag) as $e) make_absolute_attr($base, $e, $attr);
+		if ($elem->localName == $tag) make_absolute_attr($base, $elem, $attr);
 	}
 	// srcset on <img> and <picture><source> (3.9.5: relative srcset URLs rewritten to absolute form)
 	foreach (array('img', 'source') as $tag) {
-		$elems = $elem->getElementsByTagName($tag);
-		for ($i = $elems->length-1; $i >= 0; $i--) {
-			make_absolute_srcset($base, $elems->item($i));
-		}
-		if (strtolower($elem->tagName) == $tag) make_absolute_srcset($base, $elem);
+		foreach ($elem->getElementsByTagName($tag) as $e) make_absolute_srcset($base, $e);
+		if ($elem->localName == $tag) make_absolute_srcset($base, $elem);
 	}
 }
 // Rewrite relative URLs in an element's srcset (see Srcset::absolutize()); drop the attributes if nothing usable is left.
@@ -1730,66 +1728,20 @@ function make_absolute_attr($base, $e, $attr) {
 		$url = trim(str_replace('%20', ' ', $e->getAttribute($attr)));
 		$url = str_replace(' ', '%20', $url);
 		if (!preg_match('!^https?://!i', $url)) {
-			if ($absolute = \SimplePie\IRI::absolutize($base, $url)) {
-				$e->setAttribute($attr, $absolute->get_uri());
+			if ($absolute = resolve_url($base, $url)) {
+				$e->setAttribute($attr, $absolute);
 			}
 		}
 	}
 }
 function make_absolute_str($base, $url) {
-	$base = new \SimplePie\IRI($base);
-	// remove '//' in URL path (causes URLs not to resolve properly)
-	if (isset($base->path)) $base->path = preg_replace('!//+!', '/', $base->path);
 	if (preg_match('!^https?://!i', $url)) {
 		// already absolute
 		return $url;
-	} else {
-		if ($absolute = \SimplePie\IRI::absolutize($base, $url)) {
-			return $absolute->get_uri();
-		}
-		return false;
 	}
+	return resolve_url(parse_base_url($base), $url);
 }
 
-/**
- * htmLawed hook_tag: called with ($element, 0) for a closing tag and with the filtered, entity-encoded
- * attributes for an opening tag. Builds the tag as htmLawed does, except that srcset keeps only plain
- * http(s) candidates (htmLawed prefixes a disallowed URL with "denied:" instead of removing it).
- */
-function ftr_sanitize_html_tag($element, $attributes = 0) {
-	if (!is_array($attributes)) return "</$element>";
-	static $void = array('area'=>1, 'br'=>1, 'col'=>1, 'command'=>1, 'embed'=>1, 'hr'=>1, 'img'=>1, 'input'=>1, 'isindex'=>1, 'keygen'=>1, 'link'=>1, 'meta'=>1, 'param'=>1, 'source'=>1, 'track'=>1, 'wbr'=>1);
-	if (isset($attributes['srcset'])) {
-		$srcset = Srcset::sanitize(html_entity_decode($attributes['srcset'], ENT_QUOTES | ENT_HTML5, 'UTF-8'));
-		if ($srcset !== '') {
-			$attributes['srcset'] = htmlspecialchars($srcset, ENT_QUOTES, 'UTF-8');
-		} else {
-			unset($attributes['srcset'], $attributes['sizes']);
-		}
-	}
-	$tag = "<$element";
-	foreach ($attributes as $name => $value) {
-		$tag .= " $name=\"$value\"";
-	}
-	return $tag.(isset($void[$element]) ? ' />' : '>');
-}
-
-function make_html($dom, $inner=false) {
-	static $html5 = null;
-	if ($html5 === null) {
-		$html5 = new Masterminds\HTML5(array('disable_html_ns' => true));
-	}
-	if (!$inner) {
-		return $html5->saveHTML($dom);
-	}
-	$_inner = '';
-	if ($dom->hasChildNodes()) {
-		foreach ($dom->childNodes as $child) {
-			$_inner .= $html5->saveHTML($child);
-		}
-	}
-	return $_inner;
-}
 // returns single page response, or false if not found
 function get_single_page($item, $html, $url) {
 	global $http, $extractor;
@@ -1805,33 +1757,33 @@ function get_single_page($item, $html, $url) {
 		$html = $item->get_description();
 	}
 	if (isset($splink)) {
-		// Build DOM tree from HTML
-		$readability = new Readability($html, $url);
-		$xpath = new DOMXPath($readability->dom);
+		// Build DOM tree from HTML (as the extractor will, which then uses it rather than parsing the page again)
+		$readability = $extractor->parse($html, $url, $site_config);
+		$xpath = new Dom\XPath($readability->dom);
 		// Loop through single_page_link xpath expressions
 		$single_page_url = null;
 		foreach ($splink as $pattern) {
 			// Do we have conditions?
 			$condition = $site_config->get_if_page_contains_condition('single_page_link', $pattern);
 			if ($condition) {
-				$elems = @$xpath->evaluate($condition, $readability->dom);
-				if ($elems instanceof DOMNodeList && $elems->length > 0) {
+				$elems = ContentExtractor::evaluate($xpath, $condition);
+				if ($elems instanceof Dom\NodeList && $elems->length > 0) {
 					// all fine
 				} else {
 					// move on to next single page link XPath
 					continue;
 				}
 			}
-			$elems = @$xpath->evaluate($pattern, $readability->dom);
+			$elems = ContentExtractor::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
 				$single_page_url = trim($elems);
 				break;
-			} elseif ($elems instanceof DOMNodeList && $elems->length > 0) {
+			} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				foreach ($elems as $item) {
-					if ($item instanceof DOMElement && $item->hasAttribute('href')) {
+					if ($item instanceof Dom\Element && $item->hasAttribute('href')) {
 						$single_page_url = $item->getAttribute('href');
 						break 2;
-					} elseif ($item instanceof DOMAttr && $item->value) {
+					} elseif ($item instanceof Dom\Attr && $item->value) {
 						$single_page_url = $item->value;
 						break 2;
 					}
@@ -1908,29 +1860,8 @@ function get_cache() {
 	global $options, $valid_key;
 	static $cache = null;
 	if ($cache === null) {
-		$frontendOptions = array(
-			'lifetime' => $options->cache_time*60, // cache lifetime
-			'automatic_serialization' => false,
-			'write_control' => false,
-			'automatic_cleaning_factor' => $options->cache_cleanup,
-			'ignore_user_abort' => false
-		);
-		$_cdir = ($valid_key) ? $options->cache_dir.'/rss-with-key/' : $options->cache_dir.'/rss/';
-		if (!is_dir($_cdir)) {
-			@mkdir($_cdir, 0750, true);
-		}
-		$backendOptions = array(
-			'cache_dir' => $_cdir, // directory where to put the cache files
-			'file_locking' => true,
-			'read_control' => true,
-			'read_control_type' => 'strlen',
-			'hashed_directory_level' => $options->cache_directory_level,
-			'hashed_directory_perm' => 0750,
-			'cache_file_perm' => 0640,
-			'file_name_prefix' => 'ff'
-		);
-		// getting a Zend_Cache_Core object
-		$cache = Zend_Cache::factory('Core', 'File', $frontendOptions, $backendOptions);
+		$_cdir = $options->cache_dir.(($valid_key) ? '/rss-with-key' : '/rss');
+		$cache = new FileCache($_cdir, $options->cache_time*60, (int)$options->cache_directory_level, (int)$options->cache_cleanup);
 	}
 	return $cache;
 }

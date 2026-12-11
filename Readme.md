@@ -50,7 +50,7 @@ Or with `docker run`:
 
 ```sh
 docker run -d --name fulltextrss --restart unless-stopped \
-  --read-only --tmpfs /tmp --tmpfs /run/apache2 --tmpfs /var/lock/apache2 \
+  --read-only --tmpfs /tmp \
   --cap-drop ALL --security-opt no-new-privileges \
   -p 127.0.0.1:8080:8080 -v ftr-cache:/var/www/html/cache \
   ghcr.io/sinerova/fivefilters-full-text-rss:latest
@@ -102,7 +102,7 @@ Everything else, including the shipped security settings, limits and timeouts: [
 
 ## Security
 
-Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding, each redirect checked again, TLS verified, and responses capped at 10 MiB. Apache runs unprivileged, scripts are stripped from output, and the admin area is off by default.
+Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding and each connection checked against it, each redirect checked again, TLS verified, and responses capped at 10 MiB. nginx and PHP-FPM run unprivileged, scripts are stripped from output, and the admin area is off by default.
 
 The details and the known limitations, including a SimplePie advisory that has not been ruled out, are in [docs/HARDENING.md](docs/HARDENING.md).
 

@@ -2,8 +2,8 @@ Source code for this image
 ==========================
 
 This image contains programs and libraries from Debian packages, and PHP, compiled from the
-php:8.6-apache base image's PHP source archive by this image's Dockerfile (with libedit instead
-of GNU Readline). Many of them are under the GNU GPL or LGPL. Their complete
+php:8.6-fpm base image's PHP source archive by this image's Dockerfile (without GNU Readline
+or any other readline library). Many of them are under the GNU GPL or LGPL. Their complete
 corresponding source code is published next to the image, in the same registry repository,
 under the image's tag with "-source" appended:
 

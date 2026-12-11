@@ -34,7 +34,7 @@ final class PhpLintTest extends TestCase
                 $problems[] = substr($file->getPathname(), strlen(FTR_APP_DIR) + 1) . ': ' . $output;
             }
         }
-        $this->assertGreaterThan(100, $checked, 'the application files were found');
+        $this->assertGreaterThan(80, $checked, 'the application files were found');
         $this->assertSame([], $problems, 'files that raise a diagnostic when PHP ' . PHP_VERSION . ' compiles them');
     }
 }

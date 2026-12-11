@@ -16,6 +16,9 @@
  *   deadline and a low-speed limit for every transfer; gzip is requested and decoded within
  *   max_response_bytes; CR, LF and NUL are stripped from outbound header values; only the final response's
  *   headers are kept (no proxy CONNECT or 1xx blocks).
+ * - 2026-12-10: redirect targets (Location headers and meta refresh) are resolved with Uri\WhatWg\Url, as a
+ *   browser resolves them; an agent's transfers share one connection cache and TLS session cache (not DNS); and
+ *   before each request is sent, a check stops it unless its connection, new or reused, is to a vetted address.
  */
 
 require_once dirname(__FILE__).'/../SafeHttpUrl.php';
@@ -47,6 +50,7 @@ class HumbleHttpAgent
 	protected $minimiseMemoryUse = false; //TODO
 	protected $cookieJar = array();
 	protected $hostIpCache = array();
+	protected $share;
 	public $debug = false;
 	public $debugVerbose = false;
 	public $rewriteHashbangFragment = true; // see http://code.google.com/web/ajaxcrawling/docs/specification.html
@@ -142,6 +146,14 @@ class HumbleHttpAgent
 				$this->curlOptions[CURLOPT_PROXYUSERPWD] = $this->requestOptions['proxyauth'];
 			}
 		}
+		// One connection cache and TLS session cache for all of this agent's transfers (the feed, its items,
+		// redirects, single-page and multipage fetches), so that requests to a host reuse its connection. The DNS
+		// cache is not shared: each transfer is pinned to its own vetted addresses (CURLOPT_RESOLVE), and a reused
+		// connection is checked against them too (pinnedAddressCheck()).
+		$this->share = curl_share_init();
+		curl_share_setopt($this->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_CONNECT);
+		curl_share_setopt($this->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+		$this->curlOptions[CURLOPT_SHARE] = $this->share;
 	}
 	
 	protected function debug($msg) {
@@ -256,21 +268,41 @@ class HumbleHttpAgent
 			return false;
 		}
 		$redirect_url = htmlspecialchars_decode($redirect_url); // For Facebook!
-		if (preg_match('!^https?://!i', $redirect_url)) {
-			// already absolute
-			$this->debug('Meta refresh redirect found (http-equiv="refresh"), new URL: '.$redirect_url);
-			return $redirect_url;
-		}
-		// absolutize redirect URL
-		$base = new \SimplePie\IRI($url);
+		$base = \Uri\WhatWg\Url::parse((string)$url);
 		// remove '//' in URL path (causes URLs not to resolve properly)
-		if (isset($base->path)) $base->path = preg_replace('!//+!', '/', $base->path);
-		if ($absolute = \SimplePie\IRI::absolutize($base, $redirect_url)) {
-			$this->debug('Meta refresh redirect found (http-equiv="refresh"), new URL: '.$absolute);
-			return $absolute->get_uri();
+		if ($base !== null && str_contains($base->getPath(), '//')) {
+			$base = $base->withPath(preg_replace('!//+!', '/', $base->getPath()));
 		}
-		return false;
-	}	
+		$absolute = self::resolveUrl($redirect_url, $base);
+		if ($absolute !== false) {
+			$this->debug('Meta refresh redirect found (http-equiv="refresh"), new URL: '.$absolute);
+		}
+		return $absolute;
+	}
+
+	/** $url resolved against $base (a string or Uri\WhatWg\Url) as a browser resolves it, or false. */
+	public static function resolveUrl($url, $base) {
+		if (!($base instanceof \Uri\WhatWg\Url)) $base = \Uri\WhatWg\Url::parse((string)$base);
+		$absolute = ($base === null) ? null : \Uri\WhatWg\Url::parse((string)$url, $base);
+		return ($absolute === null) ? false : $absolute->toAsciiString();
+	}
+
+	/**
+	 * A CURLOPT_PREREQFUNCTION callback that lets a request be sent only on a connection to one of $ips (in any
+	 * notation). libcurl calls it once the connection is made, or taken from the connection cache, before it
+	 * sends the request; the transfer then fails with CURLE_ABORTED_BY_CALLBACK.
+	 */
+	public static function pinnedAddressCheck(array $ips) {
+		$allowed = array();
+		foreach ($ips as $ip) {
+			$packed = inet_pton((string)$ip);
+			if ($packed !== false) $allowed[$packed] = true;
+		}
+		return static function ($ch, $primaryIp) use ($allowed) {
+			$packed = inet_pton((string)$primaryIp);
+			return ($packed !== false && isset($allowed[$packed])) ? CURL_PREREQFUNC_OK : CURL_PREREQFUNC_ABORT;
+		};
+	}
 	
 	public function getUglyURL($url, $html) {
 		if ($html == '') return false;
@@ -452,8 +484,13 @@ class HumbleHttpAgent
 				$reqCurlOptions[CURLOPT_TIMEOUT] = min($reqCurlOptions[CURLOPT_TIMEOUT], $secondsLeft);
 				$reqCurlOptions[CURLOPT_CONNECTTIMEOUT] = min($reqCurlOptions[CURLOPT_CONNECTTIMEOUT], $secondsLeft);
 			}
-			// Pin the connection to all validated addresses (defeats DNS rebinding, keeps dual-stack fallback).
+			// Pin the connection to all validated addresses (defeats DNS rebinding, keeps dual-stack fallback), and
+			// check before the request is sent that its connection, new or reused, is to one of them. Through a
+			// proxy, the connection is to the proxy.
 			$reqCurlOptions[CURLOPT_RESOLVE] = array(SafeHttpUrl::formatResolveEntry($target));
+			if (!isset($reqCurlOptions[CURLOPT_PROXY])) {
+				$reqCurlOptions[CURLOPT_PREREQFUNCTION] = self::pinnedAddressCheck($target['ips']);
+			}
 			$httpRequest = new RollingCurlRequest($req_url, $_meth, null, $headers, $reqCurlOptions);
 			$httpRequest->set_original_url($orig);
 			$this->requests[$orig] = array('headers'=>null, 'body'=>null);
@@ -477,17 +514,15 @@ class HumbleHttpAgent
 				}
 				$status_code = $this->requests[$orig]['status_code'];
 				if ((in_array($status_code, array(300, 301, 302, 303, 307)) || ($status_code > 307 && $status_code < 400)) && isset($this->requests[$orig]['location'])) {
-					$redirectURL = $this->requests[$orig]['location'];
 					$base_for_redir = !empty($this->requests[$orig]['effective_url']) ? $this->requests[$orig]['effective_url'] : $url;
-					if (!preg_match('!^https?://!i', $redirectURL)) {
-						$redirectURL = \SimplePie\Misc::absolutize_url($redirectURL, $base_for_redir);
-					}
-					if ($this->validateURL($redirectURL)) {
+					// As a browser resolves it: \\host\path, for example, is another host, which validateUrl() then checks.
+					$redirectURL = self::resolveUrl($this->requests[$orig]['location'], $base_for_redir);
+					if ($redirectURL !== false && $this->validateUrl($redirectURL)) {
 						$this->debug('Redirect detected. Valid URL: '.$redirectURL);
 						$this->storeCookies($orig, $base_for_redir);
 						$this->redirectQueue[$orig] = $redirectURL;
 					} else {
-						$this->debug('Redirect detected. Invalid URL: '.$redirectURL);
+						$this->debug('Redirect detected. Invalid URL: '.$this->requests[$orig]['location']);
 					}
 				} elseif (!$_header_only_type && $this->requests[$orig]['method'] == 'HEAD') {
 					// the response content-type did not match our 'header only' types,

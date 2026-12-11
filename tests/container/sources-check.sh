@@ -84,7 +84,7 @@ others=$(run sh -c '
   find / -xdev -type f \( -perm -u+x -o -name "*.so*" \) 2>/dev/null | while read -r f; do
     [ "$(head -c 4 "$f" 2>/dev/null | tail -c 3)" = ELF ] && echo "$f"
   done | sort | comm -23 - /tmp/owned |
-    grep -vxE "/usr/local/bin/php|/usr/lib/apache2/modules/libphp\.so|$ext/[a-z_]+\.so" || true')
+    grep -vxE "/usr/local/bin/php|/usr/local/sbin/php-fpm|$ext/[a-z_]+\.so" || true')
 if [ -z "$others" ]; then ok "no compiled binary outside Debian packages and PHP's build"; else bad "binaries with no source in the source image:"; echo "$others" | sed 's/^/  /'; fi
 
 # 5. The image says where its source code is. Images published before 2026-11-30 (3.8.3-hardened and

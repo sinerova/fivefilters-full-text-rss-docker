@@ -94,6 +94,49 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertStringContainsString('Fixture Article', (string)$r['body']);
     }
 
+    public function testRedirectIsResolvedAsABrowserResolvesIt(): void
+    {
+        // \\host\path is //host/path to a browser: another host, which the SSRF guard then checks.
+        $r = self::agent()->get(self::base() . '/redirect-backslash');
+        $this->assertIsArray($r);
+        $this->assertSame(200, $r['status_code']);
+        $this->assertStringContainsString('Fixture Article', (string)$r['body']);
+
+        $agent = self::agent();
+        $r = $agent->get(self::base() . '/redirect-backslash-host');
+        $this->assertIsArray($r);
+        $this->assertSame(302, $r['status_code'], 'a redirect to a host that is not allowed is not followed');
+        foreach (self::requestsOf($agent) as $req) {
+            $this->assertStringNotContainsString('evil.example', (string)($req['effective_url'] ?? ''));
+        }
+    }
+
+    public function testRequestIsSentOnlyOnAConnectionToAPinnedAddress(): void
+    {
+        $fetch = static function (array $ips): array {
+            $ch = curl_init(self::base() . '/article.html');
+            curl_setopt_array($ch, array(
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_PREREQFUNCTION => HumbleHttpAgent::pinnedAddressCheck($ips),
+            ));
+            return array(curl_exec($ch), curl_errno($ch));
+        };
+        [$body, $errno] = $fetch(array('2001:db8::1', '127.0.0.1'));
+        $this->assertSame(0, $errno);
+        $this->assertStringContainsString('Fixture Article', (string)$body);
+
+        // The fixture server is at 127.0.0.1, which is not one of these: the transfer stops before the request.
+        [$body, $errno] = $fetch(array('192.0.2.1', '::ffff:127.0.0.2'));
+        $this->assertSame(CURLE_ABORTED_BY_CALLBACK, $errno);
+        $this->assertFalse($body);
+
+        // Addresses compare in any notation.
+        $check = HumbleHttpAgent::pinnedAddressCheck(array('2001:0DB8:0:0:0:0:0:1'));
+        $this->assertSame(CURL_PREREQFUNC_OK, $check(null, '2001:db8::1'));
+        $this->assertSame(CURL_PREREQFUNC_ABORT, $check(null, '2001:db8::2'));
+        $this->assertSame(CURL_PREREQFUNC_ABORT, $check(null, ''));
+    }
+
     public function testTimeoutFailsFastInsteadOfHanging(): void
     {
         $start = microtime(true);

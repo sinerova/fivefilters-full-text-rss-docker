@@ -34,17 +34,27 @@ final class HtmlToText {
 		return max(self::MIN_WIDTH, min(self::MAX_WIDTH, (int)$m[1]));
 	}
 
+	/** Plain text of an HTML fragment. */
 	public static function convert($html, $width = self::DEFAULT_WIDTH) {
-		$c = new self();
-		$c->width = max(self::MIN_WIDTH, min(self::MAX_WIDTH, (int)$width));
-		return $c->run((string)$html);
+		$html = (string)$html;
+		if (trim($html) === '') return '';
+		$body = HtmlSanitizer::body(HtmlSanitizer::parse($html));
+		return ($body === null) ? '' : self::fromNode($body, true, $width);
 	}
 
-	private function run($html) {
-		if (trim($html) === '') return '';
-		$parser = new Masterminds\HTML5(array('disable_html_ns' => true));
-		$fragment = $parser->loadHTMLFragment($html);
-		$this->walk($fragment, 0);
+	/** Plain text of a node from HtmlSanitizer::parse(), or of its children only if $inner. */
+	public static function fromNode(Dom\Node $node, $inner, $width = self::DEFAULT_WIDTH) {
+		$c = new self();
+		$c->width = max(self::MIN_WIDTH, min(self::MAX_WIDTH, (int)$width));
+		return $c->run($node, $inner);
+	}
+
+	private function run(Dom\Node $node, $inner) {
+		if ($inner) {
+			$this->walk($node, 0);
+		} else {
+			$this->visit($node, 0);
+		}
 		$this->flush();
 		$out = '';
 		foreach ($this->blocks as $i => $b) {
@@ -56,26 +66,28 @@ final class HtmlToText {
 		return trim((string)$out);
 	}
 
-	private function walk(DOMNode $node, $depth) {
-		foreach ($node->childNodes as $n) {
-			if ($n->nodeType === XML_TEXT_NODE || $n->nodeType === XML_CDATA_SECTION_NODE) {
-				$t = (string)$n->nodeValue;
-				if (!$this->inPre) $t = preg_replace('/[ \t\r\n\f\x{00A0}]+/u', ' ', $t);
-				$this->buf .= $t;
-				continue;
-			}
-			if ($n->nodeType !== XML_ELEMENT_NODE) continue; // comments, processing instructions
-			$tag = strtolower($n->nodeName);
-			if (in_array($tag, self::$skip, true)) continue;
-			if ($depth >= self::MAX_DEPTH) { // pathological nesting: keep the text, drop the structure
-				$this->buf .= preg_replace('/\s+/u', ' ', (string)$n->textContent);
-				continue;
-			}
-			$this->element($n, $tag, $depth);
-		}
+	private function walk(Dom\Node $node, $depth) {
+		foreach ($node->childNodes as $n) $this->visit($n, $depth);
 	}
 
-	private function element(DOMElement $n, $tag, $depth) {
+	private function visit(Dom\Node $n, $depth) {
+		if ($n->nodeType === XML_TEXT_NODE || $n->nodeType === XML_CDATA_SECTION_NODE) {
+			$t = (string)$n->nodeValue;
+			if (!$this->inPre) $t = preg_replace('/[ \t\r\n\f\x{00A0}]+/u', ' ', $t);
+			$this->buf .= $t;
+			return;
+		}
+		if ($n->nodeType !== XML_ELEMENT_NODE) return; // comments, processing instructions
+		$tag = strtolower($n->localName);
+		if (in_array($tag, self::$skip, true)) return;
+		if ($depth >= self::MAX_DEPTH) { // pathological nesting: keep the text, drop the structure
+			$this->buf .= preg_replace('/\s+/u', ' ', (string)$n->textContent);
+			return;
+		}
+		$this->element($n, $tag, $depth);
+	}
+
+	private function element(Dom\Element $n, $tag, $depth) {
 		switch (true) {
 			case $tag === 'br':
 				$this->buf .= "\n";

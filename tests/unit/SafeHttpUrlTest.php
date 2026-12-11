@@ -199,4 +199,20 @@ final class SafeHttpUrlTest extends TestCase
         $this->assertFalse(SafeHttpUrl::resolve('https://private.example/b', $cache));
         $this->assertSame(2, $lookups);
     }
+
+    /**
+     * Links are resolved as a browser resolves them (Uri\WhatWg\Url, see make_absolute_str()), and a browser
+     * reads \\host\path as //host/path: another host. The host checks see that host, not the page's.
+     */
+    public function testBackslashLinkResolvesToAnotherHostThatTheChecksSee(): void
+    {
+        require_once FTR_APP_DIR . '/libraries/HostList.php';
+        $evil = Uri\WhatWg\Url::parse('\\\\evil.com\\x', Uri\WhatWg\Url::parse('http://127.0.0.1:8082/page'))->toAsciiString();
+        $this->assertSame('http://evil.com/x', $evil);
+        $this->assertFalse(HostList::urlMatches($evil, array('127.0.0.1')), 'not in allowed_hosts');
+
+        $internal = Uri\WhatWg\Url::parse('\\\\127.0.0.1:9\\x', Uri\WhatWg\Url::parse('https://example.com/a/'))->toAsciiString();
+        $this->assertSame('https://127.0.0.1:9/x', $internal);
+        $this->assertFalse(SafeHttpUrl::resolve($internal), 'refused by the SSRF guard');
+    }
 }

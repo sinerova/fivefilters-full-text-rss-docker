@@ -33,23 +33,7 @@ ini_set("log_errors", 1);
 // check file name
 if (basename(__FILE__) == 'cleancache.php') die('cleancache.php must be renamed');
 
-// set include path
-set_include_path(realpath(dirname(__FILE__).'/libraries').PATH_SEPARATOR.get_include_path());
-
-// Autoloading of classes allows us to include files only when they're
-// needed. If we've got a cached copy, for example, only Zend_Cache is loaded.
-spl_autoload_register(function ($class_name) {
-	static $mapping = array(
-		'Zend_Cache' => 'Zend/Cache.php'
-	);
-	if (isset($mapping[$class_name])) {
-		//echo "Loading $class_name\n<br />";
-		require_once $mapping[$class_name];
-		return true;
-	} else {
-		return false;
-	}
-});
+require_once dirname(__FILE__).'/libraries/FileCache.php';
 require_once dirname(__FILE__).'/config.php';
 if (!$options->caching) die('Caching is disabled');
 
@@ -68,44 +52,8 @@ if ($options->apc && function_exists('apc_delete')) {
 	}
 }
 
-// clean rss (non-key) cache
-$frontendOptions = array(
-   'lifetime' => $options->cache_time*60,
-   'automatic_serialization' => false,
-   'write_control' => false,
-   'automatic_cleaning_factor' => 0,
-   'ignore_user_abort' => false
-);
-$backendOptions = array(
-	'cache_dir' => $options->cache_dir.'/rss/',
-	'file_locking' => true,
-	'read_control' => true,
-	'read_control_type' => 'strlen',
-	'hashed_directory_level' => $options->cache_directory_level,
-	'hashed_directory_perm' => 0750,
-	'cache_file_perm' => 0640,
-	'file_name_prefix' => 'ff'
-);
-$cache = Zend_Cache::factory('Core', 'File', $frontendOptions, $backendOptions);
-$cache->clean(Zend_Cache::CLEANING_MODE_OLD);
-
-// clean rss (key) cache
-$frontendOptions = array(
-	'lifetime' => $options->cache_time*60,
-	'automatic_serialization' => false,
-	'write_control' => false,
-	'automatic_cleaning_factor' => 0,
-	'ignore_user_abort' => false
-);
-$backendOptions = array(
-	'cache_dir' => $options->cache_dir.'/rss-with-key/',
-	'file_locking' => true,
-	'read_control' => true,
-	'read_control_type' => 'strlen',
-	'hashed_directory_level' => $options->cache_directory_level,
-	'hashed_directory_perm' => 0750,
-	'cache_file_perm' => 0640,
-	'file_name_prefix' => 'ff'
-);
-$cache = Zend_Cache::factory('Core', 'File', $frontendOptions, $backendOptions);
-$cache->clean(Zend_Cache::CLEANING_MODE_OLD);
+// clean the rss (non-key) and rss (key) caches: expired entries, and the files of earlier versions' Zend_Cache
+foreach (array('rss', 'rss-with-key') as $_dir) {
+	$cache = new FileCache($options->cache_dir.'/'.$_dir, $options->cache_time*60, (int)$options->cache_directory_level);
+	$cache->clean();
+}

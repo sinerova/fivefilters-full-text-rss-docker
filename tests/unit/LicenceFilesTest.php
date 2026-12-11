@@ -25,11 +25,7 @@ final class LicenceFilesTest extends TestCase
             'Readability, Rolling Curl, Bootstrap: Apache-2.0' => ['LICENSE-Apache-2.0.txt', 'Apache License'],
             'SimplePie: BSD-3-Clause' => ['libraries/simplepie/LICENSES/BSD-3-Clause.txt', 'Redistributions of source code must retain'],
             'SimplePie src/HTTP/Response.php: MIT' => ['libraries/simplepie/LICENSES/MIT.txt', 'Permission is hereby granted'],
-            'htmLawed: LGPL-3' => ['libraries/htmLawed/LICENSE-LGPL3', 'GNU LESSER GENERAL PUBLIC LICENSE'],
-            'htmLawed: GPL-2' => ['libraries/htmLawed/LICENSE-GPL2', 'GNU GENERAL PUBLIC LICENSE'],
             'CodeMirror: MIT' => ['admin/codemirror/LICENSE', 'Marijn Haverbeke'],
-            'html5php: MIT' => ['libraries/html5php/LICENSE.txt', 'Permission is hereby granted'],
-            'Zend: BSD' => ['libraries/Zend/LICENSE.txt', 'Redistributions of source code must retain'],
             'FeedWriter: GPL-3.0' => ['libraries/feedwriter/upstream/COPYING', 'GNU GENERAL PUBLIC LICENSE'],
             'Text_LanguageDetect: BSD' => ['libraries/language-detect/LICENSE-BSD-3-Clause.txt', 'Redistributions of source code must retain'],
         ];
@@ -47,9 +43,7 @@ final class LicenceFilesTest extends TestCase
     {
         return [
             'Readability, Apache-2.0' => ['libraries/readability/Readability.php'],
-            'JSLikeHTMLElement' => ['libraries/readability/JSLikeHTMLElement.php'],
             'Rolling Curl, Apache-2.0' => ['libraries/humble-http-agent/RollingCurl.php'],
-            'htmLawed, LGPL-3 / GPL-2+' => ['libraries/htmLawed/htmLawed.php'],
         ];
     }
 
@@ -137,10 +131,7 @@ final class LicenceFilesTest extends TestCase
             'SimplePie' => ['SimplePie', 'BSD'],
             'FeedWriter' => ['FeedWriter', 'GPL v3'],
             'Humble HTTP Agent' => ['Humble HTTP Agent', 'AGPL v3'],
-            'Zend' => ['Zend', 'New BSD'],
             'Rolling Curl' => ['Rolling Curl', 'Apache License v2'],
-            'HTML5-PHP' => ['HTML5-PHP', 'MIT'],
-            'htmLawed' => ['htmLawed', 'LGPL v3'],
             'Text_LanguageDetect' => ['Text_LanguageDetect', 'BSD'],
             'jQuery' => ['jQuery', 'MIT'],
             'Bootstrap' => ['Bootstrap', 'Apache License v2'],
@@ -176,16 +167,17 @@ final class LicenceFilesTest extends TestCase
 
     /**
      * The base image links PHP against GNU Readline (GPL-3; incompatible with the PHP License of PHP up to 8.5). The image
-     * compiles PHP again with libedit and must not take the base image's PHP or keep GNU Readline.
+     * compiles PHP again without any readline library and must not take the base image's PHP or keep GNU Readline.
      */
-    public function testImageCompilesPhpWithLibeditNotGnuReadline(): void
+    public function testImageCompilesPhpWithoutGnuReadline(): void
     {
         $root = __DIR__ . '/../..';
         $dockerfile = str_replace("\r\n", "\n", file_get_contents("$root/Dockerfile"));
         $this->assertSame(1, preg_match('/^FROM --platform=\$BUILDPLATFORM \S+ AS php-build\n(.*?)\n\n/ms', $dockerfile, $build));
-        $this->assertStringContainsString('libedit-dev', $build[1]);
         $this->assertStringNotContainsString('libreadline-dev', $build[1]);
-        $this->assertStringContainsString("s/'--with-readline'/'--with-libedit'/", $build[1]);
+        $this->assertStringNotContainsString('libedit-dev', $build[1]);
+        $this->assertMatchesRegularExpression("/for opt in [^;]*\"'--with-readline'\"/", $build[1], 'the base image\'s --with-readline is removed');
+        $this->assertStringContainsString("'--without-readline'", $build[1]);
         // Compiled on the build platform, but with the configure command of the target platform's base image
         // (its --build and --with-libdir differ per platform), read in a stage that runs on the target platform.
         $this->assertSame(1, preg_match('/^FROM (\S+) AS php-target\n(.*?)\n\n/ms', $dockerfile, $target));
@@ -196,10 +188,10 @@ final class LicenceFilesTest extends TestCase
         $this->assertStringNotContainsString('php -i', $build[1], 'php-build must not read the build platform\'s configure command');
         $this->assertSame(1, preg_match('/^FROM \S+ AS runtime-os\n(.*?)\n\n/ms', $dockerfile, $runtime));
         $this->assertStringContainsString('COPY --from=php-build /out/ /', $runtime[1]);
-        $this->assertStringContainsString('libedit2', $runtime[1]);
+        $this->assertStringNotContainsString('libedit2', $runtime[1]);
         $this->assertStringContainsString('dpkg --purge $readline', $runtime[1]);
         $smoke = file_get_contents("$root/tests/container/smoke.sh");
-        $this->assertStringContainsString('Readline library => EditLine wrapper', $smoke);
+        $this->assertStringContainsString('php -m | grep -qix readline', $smoke);
     }
 
     /** docs/, tests/, Readme.md and AGENTS.md are AGPL-3.0-or-later, like the application. */

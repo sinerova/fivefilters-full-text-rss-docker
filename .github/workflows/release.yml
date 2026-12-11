@@ -1,0 +1,118 @@
+# Publishes a release when a tag that matches VERSION in docker-bake.hcl is pushed (see docs/RELEASING.md).
+#
+# One build, then checks, then tags; nothing is built again after the checks:
+# 1. docker-bake.hcl's "all" and "sources" targets (linux/amd64 and linux/arm64) are pushed to staging tags,
+#    sha-<commit> and sha-<commit>-source.
+# 2. The staged images, by digest, pass tests/container/smoke.sh and tests/container/sources-check.sh on both
+#    platforms (arm64 under QEMU).
+# 3. Their build provenance is attested (Sigstore), and the same digests are tagged <tag>-source and
+#    latest-source, then <tag> and latest: never an image without its checked source image.
+name: Release
+
+on:
+  push:
+    tags: ['*-hardened']
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write # push the staging and release tags to ghcr.io
+      id-token: write # sign the build provenance attestations
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image name, and the tag is VERSION in docker-bake.hcl
+        id: bake
+        run: |
+          value() { sed -n "/^variable \"$1\"/,/^}/s/^[[:space:]]*default = \"\(.*\)\"$/\1/p" docker-bake.hcl; }
+          image=$(value IMAGE)
+          version=$(value VERSION)
+          test -n "$image"
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not VERSION in docker-bake.hcl ($version)."
+            exit 1
+          fi
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+
+      # php-build cross-compiles, but configure runs its test programs, and the checks run the image, under QEMU.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build both images and push them to the staging tags
+        id: build
+        env:
+          IMAGE: ${{ steps.bake.outputs.image }}
+        run: |
+          docker buildx bake --push --metadata-file "$RUNNER_TEMP/bake.json" \
+            --set "all.tags=$IMAGE:sha-$GITHUB_SHA" --set "sources.tags=$IMAGE:sha-$GITHUB_SHA-source" all sources
+          image=$(jq -r '.all["containerimage.digest"]' "$RUNNER_TEMP/bake.json")
+          source=$(jq -r '.sources["containerimage.digest"]' "$RUNNER_TEMP/bake.json")
+          [[ $image == sha256:* && $source == sha256:* ]]
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test, linux/amd64
+        env:
+          REF: ${{ steps.bake.outputs.image }}@${{ steps.build.outputs.image }}
+        run: DOCKER_DEFAULT_PLATFORM=linux/amd64 tests/container/smoke.sh "$REF"
+
+      - name: Smoke test, linux/arm64
+        env:
+          REF: ${{ steps.bake.outputs.image }}@${{ steps.build.outputs.image }}
+        run: DOCKER_DEFAULT_PLATFORM=linux/arm64 tests/container/smoke.sh "$REF"
+
+      - name: Source image check, both platforms
+        env:
+          REF: ${{ steps.bake.outputs.image }}@${{ steps.build.outputs.image }}
+          SOURCE: ${{ steps.bake.outputs.image }}@${{ steps.build.outputs.source }}
+        run: |
+          tests/container/sources-check.sh "$REF" "$SOURCE" linux/amd64
+          tests/container/sources-check.sh "$REF" "$SOURCE" linux/arm64
+
+      - name: Attest the image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.bake.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.image }}
+          push-to-registry: true
+
+      - name: Attest the source image's build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.bake.outputs.image }}
+          subject-digest: ${{ steps.build.outputs.source }}
+          push-to-registry: true
+
+      - name: Tag the checked digests, the source image first
+        env:
+          IMAGE: ${{ steps.bake.outputs.image }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.image }}
+          SOURCE_DIGEST: ${{ steps.build.outputs.source }}
+        run: |
+          # The tags must name the digests that were checked.
+          digest() { docker buildx imagetools inspect "$IMAGE:$1" --format '{{json .Manifest}}' | jq -r .digest; }
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_REF_NAME-source" -t "$IMAGE:latest-source" "$IMAGE@$SOURCE_DIGEST"
+          test "$(digest "$GITHUB_REF_NAME-source")" = "$SOURCE_DIGEST"
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_REF_NAME" -t "$IMAGE:latest" "$IMAGE@$IMAGE_DIGEST"
+          test "$(digest "$GITHUB_REF_NAME")" = "$IMAGE_DIGEST"

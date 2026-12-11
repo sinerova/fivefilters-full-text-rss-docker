@@ -147,77 +147,117 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
 
     // ---------------------------------------------------------------- 3. files that must not be served
 
-    /** Files meant to be fetched over HTTP. Everything else under app/ must be denied by docker/ftr-site.conf. */
+    /** Files meant to be fetched over HTTP. No other file under app/ may be reachable through docker/nginx.conf. */
     private const SERVED = [
         'index.php', 'makefulltextfeed.php', 'extract.php', 'robots.txt', 'license.txt', 'LICENSE-Apache-2.0.txt',
         'admin/index.php', 'admin/login.php', 'admin/edit-pattern.php',
     ];
     private const SERVED_PREFIXES = ['css/', 'js/', 'images/', 'admin/codemirror/'];
 
-    /** @return string[] request paths ("/x") of the conf's LocationMatch patterns, as PCRE */
-    public static function deniedPatterns(string $conf): array
+    /**
+     * The conf's locations: "location = /path { ... }" by path, with the body, and the "location ^~ /prefix/ { }"
+     * with an empty body, which serve the files under them as they are. Other prefix locations only hold nested
+     * locations.
+     *
+     * @return array{exact: array<string, string>, static: string[]}
+     */
+    public static function nginxLocations(string $conf): array
     {
-        preg_match_all('~<LocationMatch\s+"([^"]+)">~', $conf, $m);
-        return array_map(static fn($p) => '~' . str_replace('~', '\~', $p) . '~', $m[1]);
+        $conf = self::withoutComments($conf);
+        preg_match_all('~^\s*location\s+=\s+(/\S*)\s*\{([^{}]*)\}~m', $conf, $exact);
+        preg_match_all('~^\s*location\s+\^\~\s+(/\S*)\s*\{\s*\}~m', $conf, $static);
+        return ['exact' => array_combine($exact[1], $exact[2]), 'static' => $static[1]];
     }
 
-    private static function isDenied(string $requestPath, array $patterns): bool
+    private static function reachable(string $requestPath, array $locations): bool
     {
-        foreach ($patterns as $re) {
-            if (preg_match($re, $requestPath) === 1) {
+        if (isset($locations['exact'][$requestPath])) {
+            return true;
+        }
+        foreach ($locations['static'] as $prefix) {
+            if (str_starts_with($requestPath, $prefix)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** @return string[] files under app/ that are neither served on purpose nor denied */
-    public static function exposedFiles(array $files, array $patterns): array
+    private static function withoutComments(string $conf): string
     {
-        $exposed = [];
+        return preg_replace('~#.*$~m', '', $conf);
+    }
+
+    /** @return string[] what is wrong with how $conf serves $files (paths relative to app/) */
+    public static function nginxServingViolations(array $files, string $conf): array
+    {
+        $locations = self::nginxLocations($conf);
+        $conf = self::withoutComments($conf);
+        $bad = [];
+        if (!preg_match('~^\s*location\s+/\s*\{\s*return\s+404;\s*\}~m', $conf)) {
+            $bad[] = 'no default "location / { return 404; }"';
+        }
+        if (preg_match_all('~^\s*location\s+(\~\*?\s+\S+)~m', $conf, $m)) {
+            foreach ($m[1] as $regex) {
+                $bad[] = "regex location: $regex";
+            }
+        }
+        if (preg_match('~fastcgi_split_path_info|PATH_INFO~', $conf, $m)) {
+            $bad[] = "PATH_INFO: $m[0]";
+        }
         foreach ($files as $rel) {
             $served = in_array($rel, self::SERVED, true);
             foreach (self::SERVED_PREFIXES as $p) {
                 $served = $served || str_starts_with($rel, $p);
             }
-            $denied = self::isDenied('/' . $rel, $patterns);
-            if ($served === $denied) {
-                $exposed[] = ($served ? 'served but denied: ' : 'neither served nor denied: ') . $rel;
+            $reachable = self::reachable('/' . $rel, $locations);
+            if ($served !== $reachable) {
+                $bad[] = ($served ? 'served but unreachable: ' : 'reachable but not meant to be served: ') . $rel;
+            }
+            $runsPhp = str_contains($locations['exact']['/' . $rel] ?? '', 'fastcgi_pass');
+            if ($reachable && str_ends_with($rel, '.php') && !$runsPhp) {
+                $bad[] = "PHP source would be served: $rel";
             }
         }
-        return $exposed;
+        return $bad;
     }
 
-    public function testEveryAppFileIsEitherServedOnPurposeOrDenied(): void
+    public function testEveryAppFileIsEitherServedOnPurposeOrUnreachable(): void
     {
-        $patterns = self::deniedPatterns(self::read('docker/ftr-site.conf'));
-        $this->assertNotEmpty($patterns);
-        $this->assertSame([], self::exposedFiles(self::files(FTR_APP_DIR), $patterns), 'A file in app/ that must not be served needs a rule in the LocationMatch of docker/ftr-site.conf (and a check in tests/container/smoke.sh). One that must be served goes in SERVED here.');
-        // Internal PHP files must also match when PATH_INFO is appended (e.g. /config.php/x).
-        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/custom_index.php/x', '/custom_init.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/admin/update.php/x'] as $pathInfo) {
-            $this->assertTrue(self::isDenied($pathInfo, $patterns), "PATH_INFO variant must be denied by docker/ftr-site.conf: $pathInfo");
+        $conf = self::read('docker/nginx.conf');
+        $this->assertSame([], self::nginxServingViolations(self::files(FTR_APP_DIR), $conf), 'A file in app/ that must be served needs a location in docker/nginx.conf and an entry in SERVED here; any other file must match no location (and gets a check in tests/container/smoke.sh).');
+        // No PATH_INFO: an internal script with a suffix (/config.php/x) or a served one (/index.php/x) matches no location.
+        $locations = self::nginxLocations($conf);
+        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/admin/update.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
+            $this->assertFalse(self::reachable($pathInfo, $locations), "PATH_INFO variant must reach no location in docker/nginx.conf: $pathInfo");
         }
     }
 
     public function testServedFileLintReportsSeededViolations(): void
     {
-        $conf = '<LocationMatch "^/(cache|libraries)(/|$)"> <LocationMatch "^/(config)\.php$">';
-        $out = self::exposedFiles(['index.php', 'config.php', 'helper.php', 'libraries/x.php', 'index.php.bak'], self::deniedPatterns($conf));
-        $this->assertSame(['neither served nor denied: helper.php', 'neither served nor denied: index.php.bak'], $out);
-        $this->assertSame(['served but denied: index.php'], self::exposedFiles(['index.php'], self::deniedPatterns('<LocationMatch "^/index\.php$">')));
+        $conf = "location / { return 404; }\nlocation = /index.php { fastcgi_pass php; }\nlocation = /config.php {\n}\n"
+            . "location ^~ /libraries/ { }\nlocation ^~ /css/ { }\nlocation ^~ /admin/ {\n    location = /admin/login.php { fastcgi_pass php; }\n    return 404;\n}\n";
+        $this->assertSame([
+            'reachable but not meant to be served: config.php',
+            'PHP source would be served: config.php',
+            'served but unreachable: extract.php',
+            'reachable but not meant to be served: libraries/x.php',
+            'PHP source would be served: libraries/x.php',
+        ], self::nginxServingViolations(['admin/login.php', 'admin/template.php', 'config.php', 'css/a.css', 'extract.php', 'helper.php', 'index.php', 'libraries/x.php'], $conf));
+        $this->assertSame([
+            'no default "location / { return 404; }"',
+            'regex location: ~ \.php$',
+            'PATH_INFO: fastcgi_split_path_info',
+        ], self::nginxServingViolations([], "location ~ \\.php$ {\n    fastcgi_split_path_info ^(.+\\.php)(/.*)$;\n}\n"));
     }
 
     // ---------------------------------------------------------------- 4. vendored libraries are documented
-
-    /** Directory names in app/libraries that LIBRARIES.md names differently. */
-    private const LIBRARY_ALIASES = ['html5php' => 'masterminds/html5'];
 
     /** @return string[] entries of app/libraries (file names without .php) that the doc does not mention */
     public static function undocumentedLibraries(array $entries, string $doc): array
     {
         $missing = [];
         foreach ($entries as $entry) {
-            $name = self::LIBRARY_ALIASES[$entry] ?? preg_replace('~\.php$~', '', $entry);
+            $name = preg_replace('~\.php$~', '', $entry);
             if (stripos($doc, $name) === false) {
                 $missing[] = $entry;
             }
@@ -261,8 +301,9 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     // ---------------------------------------------------------------- 6. Dockerfile layer caching
 
     /**
-     * The slow stages must not read repository files (one edit would rebuild them), and repository files in
-     * the final stage must come after the runtime is copied in as one layer.
+     * The slow stages must not read repository files (one edit would rebuild them), by COPY, ADD or a bind
+     * mount of the build context, and repository files in the final stage must come after the runtime is
+     * copied in as one layer.
      *
      * @return string[]
      */
@@ -270,7 +311,8 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     {
         $stages = [];
         $current = null;
-        foreach (explode("\n", $dockerfile) as $line) {
+        // One line per instruction: a RUN's flags may follow a line continuation.
+        foreach (explode("\n", str_replace("\\\n", ' ', $dockerfile)) as $line) {
             if (preg_match('~^FROM\s+(--platform=(\S+)\s+)?\S+(\s+AS\s+(\S+))?~i', $line, $m)) {
                 $current = $m[4] ?? '(final)';
                 $stages[$current] = ['platform' => $m[2] ?? '', 'steps' => []];
@@ -280,10 +322,28 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         }
         $bad = [];
         $hostCopy = static fn($s) => in_array($s[0], ['COPY', 'ADD'], true) && !preg_match('~--from=~', $s[1]);
+        // RUN --mount of the build context: type bind (the default) without from=. Cache, tmpfs, secret and ssh
+        // mounts, and bind mounts of another stage or image, are fine.
+        $contextMount = static function (array $s): bool {
+            preg_match_all('~--mount=(\S+)~', $s[0] === 'RUN' ? $s[1] : '', $mounts);
+            foreach ($mounts[1] as $mount) {
+                $opts = [];
+                foreach (explode(',', $mount) as $opt) {
+                    [$key, $value] = array_pad(explode('=', $opt, 2), 2, '');
+                    $opts[strtolower($key)] = $value;
+                }
+                if (($opts['type'] ?? 'bind') === 'bind' && !isset($opts['from'])) {
+                    return true;
+                }
+            }
+            return false;
+        };
         foreach (['php-target', 'php-build', 'runtime-os'] as $slow) {
             foreach ($stages[$slow]['steps'] ?? [] as $s) {
                 if ($hostCopy($s)) {
                     $bad[] = "stage $slow copies a repository file:" . $s[1];
+                } elseif ($contextMount($s)) {
+                    $bad[] = "stage $slow mounts the build context:" . $s[1];
                 }
             }
         }
@@ -324,6 +384,15 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             'php-build must run on $BUILDPLATFORM (cross-compile, not emulation)',
             'final stage copies a repository file before the runtime layer: docker/php.ini /etc/php.ini',
             'sources-fetch copies a file that does not change the download before the download: Dockerfile /d',
+        ], self::dockerfileCachingViolations($df));
+
+        $df = "FROM --platform=\$BUILDPLATFORM php AS php-build\nRUN --mount=type=bind,source=docker,target=/d make\n"
+            . "FROM php AS runtime-os\nRUN \\\n    --mount=target=/x,source=app make\n"
+            . "RUN --mount=type=cache,target=/var/cache/apt --mount=from=php-build,source=/out,target=/o make\n"
+            . "FROM scratch\nCOPY --from=runtime-os / /\n";
+        $this->assertSame([
+            'stage php-build mounts the build context: --mount=type=bind,source=docker,target=/d make',
+            'stage runtime-os mounts the build context:      --mount=target=/x,source=app make',
         ], self::dockerfileCachingViolations($df));
     }
 

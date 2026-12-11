@@ -7,7 +7,7 @@
 # from this repository, so an edit to app/ or docker/ rebuilds only the small layers at the end of the final
 # stage. Add repository files there, and declare each ARG just before the step that uses it.
 
-ARG PHP_IMAGE=php:8.6-apache@sha256:17e914da4f48db2a395f3a9e69206cd311b2d8dfdebc802477a31a69a246ecff
+ARG PHP_IMAGE=php:8.6-fpm@sha256:df9ead21fc3a43c80587a5461db3b859b0f6e3effe5da33a22fc762d5d8a4364
 ARG ALPINE_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 ARG SITE_CONFIG_REPO=https://github.com/fivefilters/ftr-site-config.git
 ARG SITE_CONFIG_COMMIT=7356cc5e57a3bcb4ed4b8a59833bc9abb22a91cb
@@ -43,12 +43,13 @@ RUN set -eux; \
     printf '%s\n' "$PHP_VERSION" "$PHP_CFLAGS" "$PHP_CPPFLAGS" "$PHP_LDFLAGS" > /out/env
 
 
-# PHP without GNU Readline, and with mbstring. The base image links PHP (the CLI and the Apache module) against
-# GNU Readline, which is GPL-3. Up to PHP 8.5 that was a licence conflict (the PHP License is not compatible
-# with the GPL); PHP 8.6 is BSD-3-Clause, which is, but the image stays free of GNU Readline. The 8.6 base image
-# also has no mbstring, which the application needs. So compile PHP again from the base image's own source
-# archive with the base image's own configure command, using libedit (BSD) for readline and adding mbstring.
-# Only the compiled files are taken from this stage.
+# PHP-FPM (NTS) without GNU Readline, with mbstring, and without the extensions the application does not use.
+# The base image builds PHP thread-safe (ZTS), which PHP-FPM does not need and which is slower, links PHP against
+# GNU Readline (GPL-3; up to PHP 8.5 a licence conflict, as the PHP License is not compatible with the GPL), and
+# has no mbstring, which the application needs. So compile PHP again from the base image's own source archive
+# with the base image's own configure command, less ZTS, readline (no line editing at all: nothing in the image
+# uses the interactive shell), mysqlnd, PDO, SQLite, fileinfo and phar, plus mbstring. Only the compiled
+# files are taken from this stage.
 #
 # Compiled on the build platform, never under emulation, which is more than ten times slower. For another
 # target platform, the stage uses Debian's cross compiler and the target's -dev packages (multiarch), and
@@ -65,7 +66,7 @@ RUN set -eux; \
     arch="$(cat /target/arch)"; \
     triplet="$(dpkg-architecture -A "$arch" -q DEB_TARGET_GNU_TYPE)"; \
     multiarch="$(dpkg-architecture -A "$arch" -q DEB_TARGET_MULTIARCH)"; \
-    pkgs="apache2-dev libargon2-dev libcurl4-openssl-dev libedit-dev libonig-dev libsodium-dev libsqlite3-dev libssl-dev libtidy-dev libxml2-dev zlib1g-dev"; \
+    pkgs="libargon2-dev libcurl4-openssl-dev libonig-dev libsodium-dev libssl-dev libxml2-dev zlib1g-dev"; \
     cross=; \
     if [ "$arch" != "$(dpkg --print-architecture)" ]; then \
         cross=/usr/local/cross/bin; \
@@ -90,18 +91,19 @@ RUN set -eux; \
         test "$(pkg-config --variable=libdir libxml-2.0)" = "/usr/lib/$multiarch"; \
     fi; \
     test "$(cc -dumpfullversion)" = "$(cat /target/gcc-version)"; \
-    # The configure command the base image used, with --with-libedit for --with-readline and this repository\
-    # as the build provider. Stop if the base image changes how it builds readline support.\
+    # The configure command the base image used, less the options below and with this repository as the build\
+    # provider. Stop if the base image changes how it builds any of them.\
     cmd="$(cat /target/configure-command)"; \
-    case "$cmd" in *"'--with-readline'"*) ;; *) echo "The base image no longer passes --with-readline: review this stage." >&2; exit 1 ;; esac; \
-    cmd="$(printf '%s' "$cmd" | sed -e "s/'--with-readline'/'--with-libedit'/" \
-        -e "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
-    # The PHP 8.6 base image no longer builds mbstring (it dropped --enable-mbstring) and does not build tidy, and\
-    # this application needs both. Add mbstring (libonig-dev) where PHP 8.4's configure command had it, and tidy\
-    # (libtidy-dev) as a shared extension.\
-    case "$cmd" in *"'--enable-mbstring'"*) ;; *"'--enable-mysqlnd'"*) cmd="$(printf '%s' "$cmd" | sed "s/'--enable-mysqlnd'/'--enable-mbstring' '--enable-mysqlnd'/")" ;; *) echo "No place to add --enable-mbstring: review this stage." >&2; exit 1 ;; esac; \
-    case "$cmd" in *"'--with-tidy"*) ;; *) cmd="$cmd '--with-tidy=shared'" ;; esac; \
-    ext_dir="$(cat /target/extension-dir)"; \
+    for opt in "'--enable-zts'" "'--disable-zend-signals'" "'--with-readline'" "'--enable-mysqlnd'" "'--with-pdo-sqlite=/usr'" "'--with-sqlite3=/usr'"; do \
+        case "$cmd" in *" $opt"*) ;; *) echo "The base image no longer passes $opt: review this stage." >&2; exit 1 ;; esac; \
+        cmd="$(printf '%s' "$cmd" | sed "s# $opt##")"; \
+    done; \
+    case "$cmd" in *"'--enable-mbstring'"*|*"'--with-tidy"*|*"'--with-libedit'"*) echo "The base image now builds mbstring, tidy or libedit: review this stage." >&2; exit 1 ;; esac; \
+    cmd="$(printf '%s' "$cmd" | sed "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
+    cmd="$cmd '--without-readline' '--enable-mbstring' '--disable-mysqlnd' '--disable-pdo' '--without-pdo-sqlite' '--without-sqlite3' '--disable-fileinfo' '--disable-phar'"; \
+    # NTS: the extension directory of the base image (ZTS) with "-non-zts-" for "-zts-".\
+    ext_dir="$(sed 's#/no-debug-zts-#/no-debug-non-zts-#' /target/extension-dir)"; \
+    test "$ext_dir" != "$(cat /target/extension-dir)"; \
     export CFLAGS="$PHP_CFLAGS" CPPFLAGS="$PHP_CPPFLAGS" LDFLAGS="$PHP_LDFLAGS"; \
     docker-php-source extract; \
     cd /usr/src/php; \
@@ -112,58 +114,59 @@ RUN set -eux; \
     # The same build as "make": the Zend VM and the JIT, the largest files, first, so that the build does not\
     # wait for them at the end.\
     make -j "$(nproc)" Zend/zend_execute.lo ext/opcache/jit/zend_jit.lo all; \
-    mkdir -p /out/usr/local/bin /out/usr/lib/apache2/modules "/out$ext_dir" /meta; \
+    mkdir -p /out/usr/local/bin /out/usr/local/sbin "/out$ext_dir" /meta; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
-    install -m 0644 libs/libphp.so /out/usr/lib/apache2/modules/libphp.so; \
-    # OPcache is built into PHP since 8.5: sodium and tidy are the shared extensions.\
-    install -m 0755 modules/sodium.so modules/tidy.so "/out$ext_dir/"; \
-    strip --strip-all /out/usr/local/bin/php "/out$ext_dir/sodium.so" "/out$ext_dir/tidy.so"; \
-    strip --strip-unneeded /out/usr/lib/apache2/modules/libphp.so; \
-    # Record which runtime package provides the target's shared libtidy so runtime-os installs only that library.\
-    dpkg -S "$(readlink -f "/usr/lib/$multiarch/libtidy.so")" | head -n1 | cut -d: -f1 > /meta/tidy-runtime-pkg; \
-    test -s /meta/tidy-runtime-pkg; \
+    install -m 0755 sapi/fpm/php-fpm /out/usr/local/sbin/; \
+    # OPcache is built into PHP since 8.5: sodium is the shared extension.\
+    install -m 0755 modules/sodium.so "/out$ext_dir/"; \
+    strip --strip-all /out/usr/local/bin/php /out/usr/local/sbin/php-fpm "/out$ext_dir/sodium.so"; \
     # Direct dependencies; readelf reads any architecture. runtime-os checks the indirect ones with ldd.\
-    if readelf -d /out/usr/local/bin/php /out/usr/lib/apache2/modules/libphp.so "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory)'; then \
-        echo "PHP is still linked against GNU Readline" >&2; exit 1; \
+    if readelf -d /out/usr/local/bin/php /out/usr/local/sbin/php-fpm "/out$ext_dir/"*.so | grep -E 'NEEDED.*(libreadline|libhistory|libedit)'; then \
+        echo "PHP is still linked against a readline library" >&2; exit 1; \
     fi; \
-    /out/usr/local/bin/php -n -i | grep -E '^(Readline library|Configure Command) =>'; \
-    # What the application needs from the compiled PHP, and the base image's thread-safety choice.\
-    for m in mbstring "Zend OPcache" sodium tidy; do \
-        /out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -d extension=tidy -m | grep -qix "$m" || { echo "The compiled PHP lacks $m" >&2; exit 1; }; \
+    test "$(/out/usr/local/bin/php -n -r 'echo PHP_ZTS ? "ZTS" : "NTS";')" = NTS; \
+    test "$(/out/usr/local/bin/php -n -r 'echo ini_get("extension_dir");')" = "$ext_dir"; \
+    /out/usr/local/sbin/php-fpm -n -v | grep -q '^PHP .*(fpm-fcgi).*(NTS)'; \
+    # What the application needs from the compiled PHP, and what is left out.\
+    modules="$(/out/usr/local/bin/php -n -d "extension_dir=/out$ext_dir" -d extension=sodium -m)"; \
+    for m in mbstring "Zend OPcache" sodium tokenizer dom curl; do \
+        printf '%s\n' "$modules" | grep -qix "$m" || { echo "The compiled PHP lacks $m" >&2; exit 1; }; \
     done; \
-    test "$(/out/usr/local/bin/php -n -r 'echo PHP_ZTS;')" = "$(php -r 'echo PHP_ZTS;')"; \
-    test "$(/out/usr/local/bin/php -n -r 'echo ini_get("extension_dir");')" = "$ext_dir"
+    for m in readline mysqlnd PDO pdo_sqlite sqlite3 fileinfo Phar tidy; do \
+        if printf '%s\n' "$modules" | grep -qix "$m"; then echo "The compiled PHP still has $m" >&2; exit 1; fi; \
+    done
 
 
-# Prepare the Debian + Apache + PHP runtime rootfs and purge the inherited C/C++
-# build toolchain, headers, and PHP source archive before assembling the final image.
-# PHP's licence texts are copied out of the source archive first (see below).
+# Prepare the Debian + nginx + PHP-FPM runtime rootfs: install nginx, and purge the inherited C/C++ build
+# toolchain, headers, PHP source archive, the base image's own PHP build (ZTS) and FPM configuration, apt, and
+# documentation other than the copyright files, before assembling the final image. PHP's licence texts are copied
+# out of the source archive first (see below).
 # No file from this repository is added here: the final stage copies this rootfs as one layer, so anything
 # added here would rebuild and re-ship that whole layer each time it changed.
 FROM ${PHP_IMAGE} AS runtime-os
-# PHP compiled with libedit, mbstring and tidy (php-build stage) replaces the base image's build.
+# PHP-FPM compiled without ZTS and readline, with mbstring (php-build stage), replaces the base image's build.
 COPY --from=php-build /out/ /
-COPY --from=php-build /meta/tidy-runtime-pkg /tmp/tidy-runtime-pkg
 RUN set -eux; \
     apt-get update; \
     # libonig5: mbstring's regex library (the PHP 8.6 base image has no mbstring, so no longer installs it).\
-    apt-get install -y --no-install-recommends "$(cat /tmp/tidy-runtime-pkg)" libedit2 libonig5; \
+    # nginx: Debian's package, the core modules only. It depends on iproute2.\
+    apt-get install -y --no-install-recommends libonig5 nginx; \
+    # The base image's PHP build (ZTS): its extensions, FPM configuration and phar tool.\
+    ext_dir="$(php -r 'echo ini_get("extension_dir");')"; \
+    test -f "$ext_dir/sodium.so"; \
+    for d in /usr/local/lib/php/extensions/*; do [ "$d" = "$ext_dir" ] || rm -rf "$d"; done; \
+    rm -rf /usr/local/etc/php-fpm.d /usr/local/etc/php-fpm.conf /usr/local/etc/php-fpm.conf.default /usr/local/bin/phar /usr/local/bin/phar.phar; \
     # Nothing uses GNU Readline any more. dpkg refuses to remove it if another package depends on it.\
     readline="$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'libreadline*' 'readline-common' 2>/dev/null | awk '$1 == "installed" { print $2 }')"; \
     [ -z "$readline" ] || dpkg --purge $readline; \
     php -i | grep -qx 'Build Provider => https://github.com/sinerova/fivefilters-full-text-rss-docker'; \
-    if dpkg-query -W -f='${db:Status-Status}\n' 'libreadline*' 2>/dev/null | grep -qx installed \
-        || ldd /usr/local/bin/php /usr/lib/apache2/modules/libphp.so | grep -q libreadline; then \
-        echo "GNU Readline is still installed or linked" >&2; exit 1; \
+    if dpkg-query -W -f='${db:Status-Status}\n' 'libreadline*' 'libedit*' 2>/dev/null | grep -qx installed \
+        || ldd /usr/local/bin/php /usr/local/sbin/php-fpm | grep -qE 'libreadline|libedit'; then \
+        echo "A readline library is still installed or linked" >&2; exit 1; \
     fi; \
     # Pick up Debian security fixes that the pinned base image does not have yet. Only packages that are already\
     # installed are upgraded. Remove a package from this list once the base image carries the fix.\
     apt-get install -y --no-install-recommends --only-upgrade libzstd1 libssl3t64 openssl openssl-provider-legacy libc6 libc-bin; \
-    echo "extension=tidy" > /usr/local/etc/php/conf.d/docker-php-ext-tidy.ini; \
-    a2dismod -f autoindex status negotiation auth_basic authn_file access_compat || true; \
-    a2enmod headers; \
-    echo "ServerName localhost" > /etc/apache2/conf-available/servername.conf; \
-    a2enconf servername; \
     # The base image compiles PHP from source. Its licence texts (PHP with the Zend Engine, TSRM and the libraries\
     # PHP bundles) exist only in /usr/src/php.tar.xz, which is deleted below. Keep them in /usr/local/share/doc/php.\
     mkdir -p /usr/local/share/doc/php; \
@@ -172,14 +175,24 @@ RUN set -eux; \
     grep -q 'Redistribution and use in source and binary forms' /usr/local/share/doc/php/LICENSE; \
     apt-get purge -y --auto-remove -o APT::AutoRemove::RecommendsImportant=false $PHPIZE_DEPS $(dpkg-query -W -f='${Package}\n' '*-dev' 'linux-libc-dev' 2>/dev/null || true); \
     docker-php-source delete; \
-    rm -rf /tmp/tidy /usr/src/* /usr/include/* /usr/local/include/* /var/lib/apt/lists/* /var/cache/apt/archives/* /tmp/*; \
-    mkdir -p /var/run/apache2 /var/lock/apache2; \
+    # apt itself, last: nothing installs packages in the running container. dpkg and its database stay, for\
+    # scanners and for tests/container/sources-check.sh. With apt go the packages only it needed (its keyring,\
+    # signature verifier and libraries; xz-utils extracted the PHP source archive). dpkg refuses if anything\
+    # still depends on one.\
+    dpkg --purge apt libapt-pkg7.0 sqv debian-archive-keyring libstdc++6 libseccomp2 liblz4-1 libxxhash0 xz-utils; \
+    rm -rf /etc/apt /var/lib/apt /var/cache/apt /var/log/apt; \
+    # nginx's default site and configuration fragments: docker/nginx.conf replaces nginx.conf and includes none.\
+    rm -rf /etc/nginx/sites-available /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/nginx/snippets /etc/nginx/modules-available /etc/nginx/modules-enabled /var/www/html/index.nginx-debian.html; \
+    # Documentation, except the copyright and licence files (/usr/share/doc/*/copyright, /usr/local/share/doc).\
+    find /usr/share/doc -type f ! -name copyright -delete; \
+    find /usr/share/doc -mindepth 1 -type d -empty -delete; \
+    rm -rf /usr/share/man/* /usr/share/info/* /usr/share/locale/* /usr/share/lintian; \
+    rm -rf /usr/src/* /usr/include/* /usr/local/include/* /var/log/*.log /tmp/*; \
     chown root:root /var/www/html; \
     chmod 0755 /var/www/html; \
-    chown -R www-data:www-data /var/run/apache2 /var/lock/apache2 /var/log/apache2; \
     chmod 1777 /tmp /var/tmp; \
-    php -m | grep -qi '^tidy$'; \
-    ! ldd /usr/local/bin/php /usr/lib/apache2/modules/libphp.so "$(php -r 'echo ini_get("extension_dir");')"/*.so | grep -q 'not found'
+    php -m | grep -qix sodium; \
+    ! ldd /usr/local/bin/php /usr/local/sbin/php-fpm /usr/sbin/nginx "$ext_dir"/*.so | grep -q 'not found'
 
 
 # Source code of the binaries in the image: the Debian source package of every installed package and
@@ -194,7 +207,7 @@ RUN set -eux; \
     mkdir -p /out; \
     php -r 'echo PHP_VERSION, "\n";' > /out/php-version; \
     { echo "PHP $(php -r 'echo PHP_VERSION;'). \"Build Provider\" says who compiled it: https://github.com/docker-library/php is the"; \
-      echo "php:8.6-apache base image; https://github.com/sinerova/fivefilters-full-text-rss-docker is the php-build stage of"; \
+      echo "php:8.6-fpm base image; https://github.com/sinerova/fivefilters-full-text-rss-docker is the php-build stage of"; \
       echo "this image's Dockerfile (included here as Dockerfile), from the same source archive."; \
       echo; php -i | grep -E '^(Build System|Build Provider|Compiler|Configure Command|Readline library) =>'; \
       for v in PHP_CFLAGS PHP_CPPFLAGS PHP_LDFLAGS; do eval "f=\${$v:-}"; [ -z "$f" ] || echo "$v=$f"; done; \
@@ -249,9 +262,7 @@ COPY --from=sources-fetch /out/meta/ /sources/
 FROM scratch
 
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    PHP_INI_DIR=/usr/local/etc/php \
-    APACHE_CONFDIR=/etc/apache2 \
-    APACHE_ENVVARS=/etc/apache2/envvars
+    PHP_INI_DIR=/usr/local/etc/php
 
 # The runtime as one layer, so the toolchain purged in runtime-os is not in a lower layer either. It changes
 # only when the base image, PHP or the packages change.
@@ -261,9 +272,9 @@ COPY --from=runtime-os / /
 # rebuilds its own layer and those after it, never the runtime layer. (COPY --link would not decouple them
 # further: with --chmod, BuildKit makes a plain copy.)
 COPY --chown=root:root --chmod=0644 docker/php.ini /usr/local/etc/php/conf.d/zz-ftr.ini
-COPY --chown=root:root --chmod=0644 docker/ports.conf /etc/apache2/ports.conf
-COPY --chown=root:root --chmod=0644 docker/mpm_prefork.conf /etc/apache2/mods-available/mpm_prefork.conf
-COPY --chown=root:root --chmod=0644 docker/ftr-site.conf /etc/apache2/sites-available/000-default.conf
+COPY --chown=root:root --chmod=0644 docker/php-fpm.conf /usr/local/etc/php-fpm.conf
+COPY --chown=root:root --chmod=0644 docker/nginx.conf /etc/nginx/nginx.conf
+COPY --chown=root:root --chmod=0755 docker/entrypoint.sh /usr/local/bin/ftr-entrypoint
 COPY --chown=root:root --chmod=0644 docker/SOURCE-CODE.txt /usr/local/share/doc/SOURCE-CODE.txt
 COPY --chown=root:root --chmod=u=rwX,go=rX app/ /var/www/html/
 # After app/: the site rules replace the placeholder files in app/site_config/standard/.
@@ -275,8 +286,12 @@ WORKDIR /var/www/html
 RUN mkdir -p /var/www/html/cache/rss /var/www/html/cache/rss-with-key /var/www/html/site_config/custom && \
     chown -R www-data:www-data /var/www/html/cache /var/www/html/site_config/custom && \
     chmod 0750 /var/www/html/cache /var/www/html/cache/rss /var/www/html/cache/rss-with-key && \
-    chmod 0755 /var/www/html/site_config/custom && \
-    apache2ctl -t
+    chmod 0755 /var/www/html/site_config/custom
+
+USER www-data
+# The configurations, checked as the user that runs them. nginx -t leaves its pid file and temporary
+# directories in /tmp.
+RUN php-fpm --test && nginx -e stderr -t && rm -rf /tmp/*
 
 # No licenses label: the image mixes several licences.
 # See docs/LICENSING.md. Pass --build-arg IMAGE_SOURCE=<public repository URL> to set the source label.
@@ -286,14 +301,12 @@ LABEL org.opencontainers.image.title="Full-Text RSS (FiveFilters) - hardened for
       org.opencontainers.image.description="Maintained PHP 8.6 fork of FiveFilters Full-Text RSS 3.8; bundled components carry their own licences; source code of the binaries: the same tag with -source appended" \
       org.opencontainers.image.source="${IMAGE_SOURCE}"
 
-STOPSIGNAL SIGWINCH
-USER www-data
-
+STOPSIGNAL SIGTERM
 EXPOSE 8080
 VOLUME ["/var/www/html/cache"]
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["php", "-d", "allow_url_fopen=1", "-r", "$c=stream_context_create(['http'=>['timeout'=>3,'ignore_errors'=>true]]); $b=@file_get_contents('http://127.0.0.1:8080/robots.txt',false,$c); exit(($b!==false && ($h=http_get_last_response_headers()) && strpos($h[0],' 200 ')!==false)?0:1);"]
+# A request through nginx to a PHP-FPM worker (FPM's ping, on nginx's loopback-only port 8081).
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["curl", "-fsS", "-o", "/dev/null", "--max-time", "3", "http://127.0.0.1:8081/fpm-ping"]
 
-ENTRYPOINT ["docker-php-entrypoint"]
-CMD ["apache2-foreground"]
+ENTRYPOINT ["ftr-entrypoint"]
