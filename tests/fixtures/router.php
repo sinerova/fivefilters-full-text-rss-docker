@@ -86,6 +86,16 @@ switch ($path) {
         header('Location: /article.html', true, 301);
         return true;
 
+    case '/redirect-backslash':
+        // A browser reads \\host\path in a Location header as //host/path: here this server, another way.
+        header('Location: \\\\127.0.0.1:' . ($_SERVER['SERVER_PORT'] ?? 8082) . '\\article.html', true, 302);
+        return true;
+
+    case '/redirect-backslash-host':
+        // ...and here a host that is not on the test allow-list.
+        header('Location: \\\\evil.example\\x', true, 302);
+        return true;
+
     case '/redirect-utm':
         header('Location: /article.html?utm_source=rss&id=42', true, 302);
         return true;
