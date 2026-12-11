@@ -102,7 +102,7 @@ Everything else, including the shipped security settings, limits and timeouts: [
 
 ## Security
 
-Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding, each redirect checked again, TLS verified, and responses capped at 10 MiB. Apache runs unprivileged, scripts are stripped from output, and the admin area is off by default.
+Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding and each connection checked against it, each redirect checked again, TLS verified, and responses capped at 10 MiB. nginx and PHP-FPM run unprivileged, scripts are stripped from output, and the admin area is off by default.
 
 The details and the known limitations, including a SimplePie advisory that has not been ruled out, are in [docs/HARDENING.md](docs/HARDENING.md).
 

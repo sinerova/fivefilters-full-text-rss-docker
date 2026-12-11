@@ -7,16 +7,23 @@ For maintainers. Read this when you change the base image, the site rules or the
 1. Base image: pick a new `php:8.6-fpm` build, look up its digest (`docker buildx imagetools inspect php:8.6-fpm`), and update `PHP_IMAGE` in the `Dockerfile`. The `php-build` stage compiles PHP from that image's source archive with that image's configure command, less a few options (see below). It stops if the base image no longer passes one of them, or if Debian's cross compiler is no longer the GCC version of the base image; review the stage then.
 2. Site rules: pick a commit of `fivefilters/ftr-site-config`, verify it, and update `SITE_CONFIG_COMMIT`.
 3. Run the test suite on the new image's PHP version (`tests/README.md`).
-4. Rebuild and scan (see `HARDENING.md`, "Scanning"). Check the source image against the image on both platforms (`tests/container/sources-check.sh`), then push both in one run (`VERSION=<tag> docker buildx bake --push`) from a clone of the GitHub repository (see "Source code" below).
-5. Record the release, dated, at the top of `app/changelog.txt` (the modification notice that ships in the image, AGPL section 5(a)). `RepoConventionsTest` fails if `VERSION` in `docker-bake.hcl` has no entry.
+4. Rebuild and scan (see `HARDENING.md`, "Scanning"), and check the source image against the image (`tests/container/sources-check.sh`). CI (`.github/workflows/ci.yml`) does this for every push to `master` and every pull request, on `linux/amd64`.
+5. Set `VERSION` in `docker-bake.hcl` to the new tag, and record the release, dated, at the top of `app/changelog.txt` (the modification notice that ships in the image, AGPL section 5(a)). `RepoConventionsTest` fails if `VERSION` has no entry.
+6. Push that commit to `master`, then push the tag. `.github/workflows/release.yml` publishes it:
+   - builds the image and the source image for `linux/amd64` and `linux/arm64` in one bake run, and pushes them to staging tags (`sha-<commit>` and `sha-<commit>-source`);
+   - runs `smoke.sh` and `sources-check.sh` on both platforms, against those digests;
+   - attests their build provenance;
+   - tags the same digests `<tag>-source` and `latest-source`, then `<tag>` and `latest`.
 
-`docker buildx bake` (without `--push`) builds the release targets locally: `all` is the image for `linux/amd64` and `linux/arm64`, and `sources` is its `<tag>-source` image, built from the same stages. `linux/arm/v7` is not built. `PHP_IMAGE` and `SITE_CONFIG_COMMIT` can be overridden with `--build-arg`, and `IMAGE_SOURCE` sets the OCI source label.
+   Nothing is built again after the checks, and if a step fails, no release tag is set. The workflow stops if the tag is not `VERSION`. The staging tags name the same digests as the release tags, so keep them.
+
+To publish by hand instead, run the same checks, then push both images in one run (`VERSION=<tag> docker buildx bake --push`) from a clone of the GitHub repository (see "Source code" below). `docker buildx bake` (without `--push`) builds the release targets locally: `all` is the image for `linux/amd64` and `linux/arm64`, and `sources` is its `<tag>-source` image, built from the same stages. `linux/arm/v7` is not built. `PHP_IMAGE` and `SITE_CONFIG_COMMIT` can be overridden with `--build-arg`, and `IMAGE_SOURCE` sets the OCI source label.
 
 ## Source code (GPL and LGPL)
 
 - Every published tag needs a `<tag>-source` image in the same repository, built in the same bake run as the image (`docker-bake.hcl` does this) and checked with `tests/container/sources-check.sh` on both platforms. Never publish an image without its source image, and do not delete a source image while its image is published.
 - Every compiled binary in the image must come from a Debian package or from PHP's build. `sources-check.sh` fails on any other, so a binary added another way needs its source added to the `sources` target first.
-- Build from a clone whose `origin` is the GitHub URL, at a pushed commit: buildx records the remote and commit in the published attestation, and a local path there is published too. After a push, check it: `docker buildx imagetools inspect <image>:<tag> --format '{{json .Provenance}}'` must show no local path.
+- Build from a clone whose `origin` is the GitHub URL, at a pushed commit (the release workflow does): buildx records the remote and commit in the published attestation, and a local path there is published too. After a push, check it: `docker buildx imagetools inspect <image>:<tag> --format '{{json .Provenance}}'` must show no local path.
 - The web UI links to this repository as the source of this version (AGPL section 13). If the repository moves, update the links in `app/index.php`; `RepoConventionsTest` checks that they match `IMAGE_SOURCE`.
 - The Dockerfile copies PHP's licence texts out of the source archive before deleting it; `tests/container/smoke.sh` checks they are in `/usr/local/share/doc/php/`.
 
