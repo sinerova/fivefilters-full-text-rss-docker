@@ -18,7 +18,7 @@
     </testsuites>
     <source>
         <include>
-            <directory>../app/libraries/SafeHttpUrl.php</directory>
+            <file>../app/libraries/SafeHttpUrl.php</file>
         </include>
     </source>
 </phpunit>
