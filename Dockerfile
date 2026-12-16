@@ -166,7 +166,7 @@ RUN set -eux; \
     fi; \
     # Pick up Debian security fixes that the pinned base image does not have yet. Only packages that are already\
     # installed are upgraded. Remove a package from this list once the base image carries the fix.\
-    apt-get install -y --no-install-recommends --only-upgrade libzstd1 libssl3t64 openssl openssl-provider-legacy libc6 libc-bin; \
+    apt-get install -y --no-install-recommends --only-upgrade libzstd1 libssl3t64 openssl openssl-provider-legacy libc6 libc-bin login.defs passwd; \
     # The base image compiles PHP from source. Its licence texts (PHP with the Zend Engine, TSRM and the libraries\
     # PHP bundles) exist only in /usr/src/php.tar.xz, which is deleted below. Keep them in /usr/local/share/doc/php.\
     mkdir -p /usr/local/share/doc/php; \
