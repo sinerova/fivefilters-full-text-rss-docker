@@ -54,7 +54,7 @@ jobs:
       - name: Install the test suite's Composer packages
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/tests:/app" -w /app \
-            composer:2.11.3@sha256:faffbcaa22e8687143d4d26d474105f78a9ab13cd2835e3292b52d2768d75e50 \
+            composer:2.11.4@sha256:872f2298b722b665f5f3e6d8589d77fdc37f509da946e6835e59d08b86d0f9d6 \
             install --no-interaction --no-progress --ignore-platform-reqs
 
       # On the image's PHP, with the fixture server; a skipped test fails the run (no fixture server, no test).
