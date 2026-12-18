@@ -7,7 +7,7 @@
 # from this repository, so an edit to app/ or docker/ rebuilds only the small layers at the end of the final
 # stage. Add repository files there, and declare each ARG just before the step that uses it.
 
-ARG PHP_IMAGE=php:8.6-fpm@sha256:df9ead21fc3a43c80587a5461db3b859b0f6e3effe5da33a22fc762d5d8a4364
+ARG PHP_IMAGE=php:8.6-fpm@sha256:70a29c9fc41c59ed3d87407ab784bc06680cd387272d54e3f56094209ff39c59
 ARG ALPINE_IMAGE=alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 ARG SITE_CONFIG_REPO=https://github.com/fivefilters/ftr-site-config.git
 ARG SITE_CONFIG_COMMIT=16bbc0c57f6faeccc04d7f61f39f860ea759a5b7
