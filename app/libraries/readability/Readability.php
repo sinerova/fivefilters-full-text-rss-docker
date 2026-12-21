@@ -86,7 +86,7 @@ class Readability
 		// Tested against the names of descendant elements (and the text of comments), as it was against the
 		// serialized markup: a prefix, so <a also matches abbr, article, aside and audio, <p also picture.
 		'divToPElements' => '/^(a|blockquote|dl|div|img|ol|p|pre|table|ul)/i',
-		'replaceBrs' => '/(<br[^>]*>[ \n\r\t]*){2,}/i',
+		'replaceBrs' => '/(?:<br[^>]*+>[ \n\r\t]*+){2,}+/i', // possessive: no limit to the number of <br>s
 		'replaceFonts' => '/<(\/?)font[^>]*>/i',
 		// 'trimRe' => '/^\s+|\s+$/g', // PHP has trim()
 		'normalize' => '/\s{2,}/',

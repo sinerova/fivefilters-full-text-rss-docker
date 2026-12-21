@@ -346,6 +346,23 @@ switch ($path) {
             . '</p></body></html>';
         return true;
 
+    case '/media/lazy.html':
+    case '/media/video.html':
+    case '/media/link.html':
+    case '/media/breaks.html':
+        // For MediaAndMarkupTest.php.
+        header('Content-Type: text/html; charset=utf-8');
+        $prose = str_repeat('<p>An ordinary paragraph of the article, with several commas, enough words, and full sentences, so that it is extracted.</p>', 3);
+        echo '<!DOCTYPE html><html lang="en"><head><title>Media</title></head><body><article>' . $prose . match ($path) {
+            '/media/lazy.html' => '<p><img class="lazyload" data-src="1.jpg" alt="no src"><img src="" data-src="2.jpg" alt="empty src">'
+                . '<img src="3.jpg" data-src="other.jpg" alt="real src"><img src="4.gif" data-src="" alt="empty data-src"><img src="" alt="empty src only"></p>',
+            '/media/video.html' => '<p>Watch: <video src="a.mp4" poster="a.jpg" controls><track src="a.vtt"></video><audio src="/media/b.mp3" controls></audio>'
+                . '<audio controls><source src="c.ogg"><source src="https://cdn.example/c.mp3"></audio></p>',
+            '/media/link.html' => '<div id="photo"><a href="big.html"><img src="5.jpg" alt="Photo"></a></div>',
+            '/media/breaks.html' => str_repeat("<br>\n", 100000) . '<p>After the line breaks, the article goes on, with more words, and commas.</p>',
+        } . $prose . '</article></body></html>';
+        return true;
+
     case '/fallback-nasty-feed.xml':
         $port = $_SERVER['SERVER_PORT'] ?? 8082;
         $base = "http://127.0.0.1:$port";
