@@ -4,14 +4,13 @@
  *
  * A host matches an entry when it is equal to it or is a subdomain of it
  * (comparison at label boundaries, never a substring match). Case, a trailing dot
- * and, where ext/intl is available, IDN spelling are ignored.
+ * and IDN spelling are ignored.
  */
 final class HostList {
 	public static function normalise($host) {
 		$host = strtolower(rtrim(trim((string)$host), '.'));
-		if ($host !== '' && preg_match('/[^\x00-\x7f]/', $host) && function_exists('idn_to_ascii')) {
-			$puny = defined('INTL_IDNA_VARIANT_UTS46') ? @idn_to_ascii($host, 0, INTL_IDNA_VARIANT_UTS46) : @idn_to_ascii($host);
-			if ($puny !== false && $puny !== '') $host = strtolower($puny);
+		if (preg_match('/[^\x00-\x7f]/', $host)) {
+			$host = Uri\WhatWg\Url::parse('http://'.$host.'/')?->getAsciiHost() ?? $host;
 		}
 		return $host;
 	}

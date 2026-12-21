@@ -79,7 +79,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 | Default User-Agent strings updated | **ported** | Chrome/60 became Chrome/131 (Chrome freezes the minor parts of its UA string). The feed UA is now `PHP/<major.minor>`. |
 | HTML5-PHP 2.6 | **exceeded** | |
 | `ubuntu-18.04.pp` | **N/A** | |
-| `allowed_urls` deprecated for `allowed_hosts` | **ported** | New `HostList` class: exact host or subdomain at a label boundary, case-insensitive, IDN-aware when `ext/intl` is present. `allowed_urls` still works when `allowed_hosts` is empty. Both can also be set with environment variables (`ftr_allowed_hosts`, comma-separated). `HostListTest`, `testAllowedHosts*`, `testLegacyAllowedUrlsStillWorks`. |
+| `allowed_urls` deprecated for `allowed_hosts` | **ported** | New `HostList` class: exact host or subdomain at a label boundary, case-insensitive, IDN-aware. `allowed_urls` still works when `allowed_hosts` is empty. Both can also be set with environment variables (`ftr_allowed_hosts`, comma-separated). `HostListTest`, `testAllowedHosts*`, `testLegacyAllowedUrlsStillWorks`. |
 | Removed deprecated `filter_var` flags | **already present** | None are used. |
 | Tested with PHP 7.3 | **N/A** | |
 

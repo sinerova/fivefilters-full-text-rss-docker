@@ -37,6 +37,25 @@ class SafeHttpUrl
 	}
 
 	/**
+	 * $url as a valid http(s) URL in ASCII, or false. As in a browser, an international host name is converted to
+	 * punycode, and other characters that a URL cannot contain are percent-encoded. A URL without any is returned as
+	 * given (not in the browser's canonical form), because clients sign the URL they send with their API key.
+	 *
+	 * This is about syntax only: resolve() decides whether the URL may be fetched.
+	 */
+	public static function normalise($url)
+	{
+		if (preg_match('/[^\x21-\x7E]/', $url)) {
+			// not UTF-8, e.g. /caf%E9 of a Latin-1 site after PHP decoded the query string: keep the bytes
+			if (!mb_check_encoding($url, 'UTF-8')) {
+				$url = preg_replace_callback('/[\x80-\xFF]/', static fn($m) => rawurlencode($m[0]), $url);
+			}
+			$url = (string)\Uri\WhatWg\Url::parse($url)?->toAsciiString();
+		}
+		return (preg_match('!^https?://!i', $url) && filter_var($url, FILTER_VALIDATE_URL) !== false) ? $url : false;
+	}
+
+	/**
 	 * Parse and validate a URL, resolve its host, and return the vetted target.
 	 * Optional $hostCache caches host -> public IPs|false for the caller's request lifetime
 	 * (all URL syntax, scheme, credential, and port checks still run on every call).
