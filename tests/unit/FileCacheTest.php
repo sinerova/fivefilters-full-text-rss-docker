@@ -55,6 +55,20 @@ final class FileCacheTest extends TestCase
         $this->assertStringStartsWith('ftr1 ', file_get_contents($this->dir . '/ftr-' . self::id('a')));
     }
 
+    public function testLifetimeOfOneEntryAndItsExpiryTime(): void
+    {
+        $cache = new FileCache($this->dir, 7200);
+        $now = time();
+        $cache->save('failed', self::id('a'), 300);
+        $cache->save('fine', self::id('b'));
+        $cache->save('gone', self::id('c'), -10);
+        $this->assertSame('failed', $cache->load(self::id('a'), $expires));
+        $this->assertEqualsWithDelta($now + 300, $expires, 5);
+        $this->assertSame('fine', $cache->load(self::id('b'), $expires));
+        $this->assertEqualsWithDelta($now + 7200, $expires, 5);
+        $this->assertFalse($cache->load(self::id('c')));
+    }
+
     public function testInvalidIdIsNeitherSavedNorLoaded(): void
     {
         $cache = new FileCache($this->dir, 60);

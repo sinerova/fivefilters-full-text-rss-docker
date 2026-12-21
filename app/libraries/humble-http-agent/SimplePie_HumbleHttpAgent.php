@@ -46,7 +46,14 @@ class SimplePie_HumbleHttpAgent extends \SimplePie\File
 			// curl_setopt($fp, CURLOPT_HTTPHEADER, $headers2);
 
 			$response = self::$agent->get($url);
-			
+			// Some sites refuse user agents that are not a browser: ask again as one. The agent keeps the second
+			// response, which is the page to extract if it is not a feed.
+			if ($response !== false && $response['status_code'] >= 400 && self::$agent->userAgentDefault === HumbleHttpAgent::UA_PHP) {
+				self::$agent->userAgentDefault = HumbleHttpAgent::UA_BROWSER;
+				self::$agent->forget($url);
+				$response = self::$agent->get($url);
+			}
+
 			if ($response === false || !isset($response['status_code'])) {
 				$this->error = 'failed to fetch URL';
 				$this->success = false;
