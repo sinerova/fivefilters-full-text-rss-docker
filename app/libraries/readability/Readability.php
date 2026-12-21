@@ -838,17 +838,6 @@ class Readability
 	}
 
 	/**
-	* Get the number of times a string $s appears in the node $e.
-	*
-	* @param Dom\Element $e
-	* @param string - what to count. Default is ","
-	* @return number (integer)
-	**/
-	public function getCharCount($e, $s=',') {
-		return substr_count($this->getInnerText($e), $s);
-	}
-
-	/**
 	* Remove the style attribute on every $e and under.
 	*
 	* @param Dom\Element $e
@@ -1112,10 +1101,6 @@ class Readability
 
 	public function flagIsActive($flag) {
 		return ($this->flags & $flag) > 0;
-	}
-	
-	public function addFlag($flag) {
-		$this->flags = $this->flags | $flag;
 	}
 	
 	public function removeFlag($flag) {

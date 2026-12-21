@@ -124,14 +124,9 @@ class SafeHttpUrl
 		return $host . ':' . (int)$target['port'] . ':' . implode(',', $formatted);
 	}
 
-	public static function isValid($url)
-	{
-		return self::resolve($url) !== false;
-	}
-
 	/**
 	 * Reject literal IPs written in odd notations and hosts that are obviously internal.
-	 * Actual IP checks happen after DNS resolution in resolvePublicIp().
+	 * Actual IP checks happen after DNS resolution in resolvePublicIps().
 	 */
 	private static function isAllowedHostname($host)
 	{
@@ -180,15 +175,6 @@ class SafeHttpUrl
 			}
 		}
 		return $unique;
-	}
-
-	/**
-	 * Resolve host to its first public IP (backward-compatible helper).
-	 */
-	public static function resolvePublicIp($host)
-	{
-		$ips = self::resolvePublicIps($host);
-		return ($ips === false) ? false : $ips[0];
 	}
 
 	/**
