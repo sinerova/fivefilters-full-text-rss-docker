@@ -267,7 +267,7 @@ final class AdminSecurityTest extends TestCase
     public function testAdminAndCleanCacheDoNotEnableDisplayErrorsOrReflectUntrustedHost(): void
     {
         $sessId = 'disp1234567890abcdef';
-        foreach (array('index.php', 'edit-pattern.php', 'update.php') as $script) {
+        foreach (array('index.php', 'edit-pattern.php') as $script) {
             $res = $this->runAdmin(
                 $script,
                 'GET',

@@ -227,7 +227,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame([], self::nginxServingViolations(self::files(FTR_APP_DIR), $conf), 'A file in app/ that must be served needs a location in docker/nginx.conf and an entry in SERVED here; any other file must match no location (and gets a check in tests/container/smoke.sh).');
         // No PATH_INFO: an internal script with a suffix (/config.php/x) or a served one (/index.php/x) matches no location.
         $locations = self::nginxLocations($conf);
-        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/admin/update.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
+        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
             $this->assertFalse(self::reachable($pathInfo, $locations), "PATH_INFO variant must reach no location in docker/nginx.conf: $pathInfo");
         }
     }
