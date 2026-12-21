@@ -52,6 +52,49 @@ switch ($path) {
         readfile(__DIR__ . '/nasty-feed.xml');
         return true;
 
+    case '/browser-only.html':
+    case '/browser-only-feed.xml':
+    case '/flaky.html':
+    case '/flaky-feed.xml':
+        // For FailedFetchTest.php. The first two refuse a user agent that is not a browser. /flaky.html fails for the
+        // first ?failures= requests with the same ?id=, and is in the feed, with an article that works if ?ok=1.
+        $base = 'http://127.0.0.1:' . ($_SERVER['SERVER_PORT'] ?? 8082);
+        if (str_starts_with($path, '/browser-only') && !str_starts_with($_SERVER['HTTP_USER_AGENT'] ?? '', 'Mozilla/')) {
+            http_response_code(403);
+            echo 'Forbidden';
+            return true;
+        }
+        if ($path === '/flaky.html') {
+            $counter = sys_get_temp_dir() . '/ftr-flaky-' . preg_replace('/\W/', '', $_GET['id']);
+            file_put_contents($counter, '.', FILE_APPEND);
+            if (filesize($counter) <= (int)$_GET['failures']) {
+                http_response_code(503);
+                echo 'Service unavailable';
+                return true;
+            }
+        }
+        if (str_ends_with($path, '.xml')) {
+            $links = ['/browser-only.html'];
+            if ($path === '/flaky-feed.xml') {
+                $links = ['/flaky.html?failures=9&amp;id=' . $_GET['id'] . 'a', '/flaky.html?failures=9&amp;id=' . $_GET['id'] . 'b'];
+                if (isset($_GET['ok'])) $links[] = '/article.html';
+            }
+            header('Content-Type: application/rss+xml; charset=utf-8');
+            echo '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Feed</title>';
+            foreach ($links as $i => $link) {
+                $guid = ($path === '/flaky-feed.xml') ? "flaky-$i" : 'browser-only-item';
+                echo "<item><title>Item</title><link>$base$link</link><guid isPermaLink=\"false\">$guid</guid><description>short</description></item>";
+            }
+            echo '</channel></rss>';
+            return true;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        $text = ($path === '/flaky.html') ? 'The site is up again' : 'Browsers may read this article';
+        echo "<!DOCTYPE html><html lang=\"en\"><head><title>Page</title></head><body><article><p>$text, and this is its first paragraph.</p>"
+            . str_repeat('<p>An ordinary paragraph of the article, with several commas, enough words, and full sentences, so that it is extracted.</p>', 3)
+            . '</article></body></html>';
+        return true;
+
     case '/gone.html':
         http_response_code(404);
         header('Content-Type: text/html; charset=utf-8');

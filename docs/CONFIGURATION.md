@@ -58,6 +58,7 @@ Example requests: [calls.http](calls.http).
 Results are cached on disk, in the `cache` volume. The cache is disposable: delete the volume to clear it. `apc` and `smart_cache` are on in the shipped config, but APCu is not installed in the image, so both switch themselves off at runtime.
 
 - An entry is the response as it was sent, kept for `cache_time` (120 minutes). Under PHP-FPM it is written after the response has been sent, so writing it does not delay the reader.
+- If not one article page could be fetched, the entry is kept for 5 minutes only, as the site may be back soon. `Cache-Control` and `Expires` tell clients how long an entry is still kept.
 - Entries are spread over 16 subdirectories per level, `cache_directory_level` levels deep (1; 0 to 8).
 - About one write in `cache_cleanup` (100) also deletes expired entries, interrupted writes and entries in the format of earlier images. With `cache_cleanup` set to 0 nothing deletes them: `cleancache.php` is not served, and it refuses to run under that name.
 
