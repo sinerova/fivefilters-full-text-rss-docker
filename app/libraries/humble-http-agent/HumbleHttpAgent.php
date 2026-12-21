@@ -374,6 +374,11 @@ class HumbleHttpAgent
 		return ($this->deadline > 0.0 && microtime(true) >= $this->deadline);
 	}
 
+	/** Drop the response to $url kept in memory, so that get() requests it again. */
+	public function forget($url) {
+		unset($this->requests["$url"]);
+	}
+
 	public function fetchAll(array $urls) {
 		// Every entry point (feed items, next/single page links, redirects) funnels through here,
 		// so the SSRF check cannot be skipped by a caller. validateUrl() resolves host names, which

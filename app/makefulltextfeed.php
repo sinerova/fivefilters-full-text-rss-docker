@@ -36,6 +36,8 @@ ini_set("display_errors", 0);
 ini_set("log_errors", 1);
 
 if (!defined('_FF_FTR_MODE')) define('_FF_FTR_MODE', 'full');
+// How long to keep a result (at most cache_time) if no page could be fetched
+const CACHE_SECONDS_ON_FAILURE = 300;
 
 if (_FF_FTR_MODE === 'simple') {
 	$_REQUEST = array_merge($_GET, $_POST);
@@ -564,12 +566,12 @@ if ($options->caching) {
 	}
 	if ($check_cache) {
 		$cache = get_cache();
-		if ($data = $cache->load($cache_id)) {
+		if ($data = $cache->load($cache_id, $_expires)) {
 			if ($debug_mode) {
 				debug('Loaded cached copy');
 				exit;
 			}
-			ftr_send_cache_headers();
+			ftr_send_cache_headers($_expires - time());
 			if ($format == 'json') {
 				if ($callback === null) {
 					header('Content-type: application/json; charset=UTF-8');
@@ -590,13 +592,6 @@ if ($options->caching) {
 			exit;
 		}
 	}
-}
-
-//////////////////////////////////
-// Set cache header
-//////////////////////////////////
-if (!$debug_mode) {
-	ftr_send_cache_headers();
 }
 
 //////////////////////////////////
@@ -791,6 +786,8 @@ $http->fetchAll($urls_sanitized);
 
 // count number of items added to full feed
 $item_count = 0;
+// count the item pages we could, and could not, fetch
+$pages_fetched = $pages_failed = 0;
 
 foreach ($items as $key => $item) {
 	libxml_clear_errors();
@@ -832,6 +829,7 @@ foreach ($items as $key => $item) {
 	// With the introduction of proxy support in 3.3, we're limiting range of acceptable status codes to avoid proxy
 	// errors being treated as valid responses.
 	if ($permalink && ($response = $http->get($permalink, true)) && ($response['status_code'] < 300)) {
+		$pages_fetched++;
 		$effective_url = $response['effective_url'];
 		if (!url_allowed($effective_url)) {
 			debug('URL blocked, skipping...');
@@ -1041,6 +1039,7 @@ foreach ($items as $key => $item) {
 			}
 		}
 	}
+	if ($permalink && $effective_url === null) $pages_failed++;
 	if ($do_content_extraction) {
 		// if we failed to extract content...
 		if (!$extract_result) {
@@ -1369,8 +1368,13 @@ if (!$debug_mode) {
 			}
 		}
 	}
-	// do not cache - in case of temporary server glitch at source URL
-	if ($accept === 'html' && $item_count == 0) $add_to_cache = false;
+	// If not one page could be fetched, the site may be down for a moment: keep the result only for some minutes,
+	// but do keep it, so that a site with a lasting problem is not requested again every time.
+	$_lifetime = $options->cache_time*60;
+	if (($pages_failed > 0 && $pages_fetched === 0) || ($isDummyFeed && $item_count === 0)) {
+		$_lifetime = min($_lifetime, CACHE_SECONDS_ON_FAILURE);
+	}
+	ftr_send_cache_headers($_lifetime);
 	// Buffered, so that generateFeed() sends its headers (Content-Type, nosniff) before any output (echoing
 	// "$callback(" first made them fail silently), and so that the feed can be cached without the JSONP wrapper.
 	// If $callback is set, $format also == 'json'.
@@ -1381,7 +1385,7 @@ if (!$debug_mode) {
 	if ($add_to_cache) {
 		// Under PHP-FPM, the response goes to the client first, then the cache is written (and now and then cleaned).
 		if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
-		get_cache()->save($_body, $cache_id);
+		get_cache()->save($_body, $cache_id, $_lifetime);
 	}
 }
 
@@ -1398,11 +1402,12 @@ function ftr_find_api_key($candidate, array $api_keys) {
 	return false;
 }
 
-function ftr_send_cache_headers() {
+/** Let clients keep the response for as long as our cache does. */
+function ftr_send_cache_headers($seconds) {
 	global $options;
 	if ($options->cache_time) {
-		header('Cache-Control: public, max-age='.($options->cache_time*60));
-		header('Expires: '.gmdate('D, d M Y H:i:s', time()+($options->cache_time*60)).' GMT');
+		header('Cache-Control: public, max-age='.$seconds);
+		header('Expires: '.gmdate('D, d M Y H:i:s', time()+$seconds).' GMT');
 	}
 }
 

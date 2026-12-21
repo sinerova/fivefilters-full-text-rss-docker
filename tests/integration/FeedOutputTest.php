@@ -898,13 +898,10 @@ PHP);
         $this->assertStringContainsString('onclick', $unfiltered);
     }
 
-    public function testCacheHitSendsCacheControlHeaders(): void
+    /** Their headers are in FailedFetchTest::testClientsMayKeepAResultForAsLongAsTheCacheDoes(). */
+    public function testCacheHitReturnsTheSameBody(): void
     {
         $feed = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
-        // Confirm the cache-hit path invokes ftr_send_cache_headers() before exiting, and that
-        // cache hits return the same body as misses.
-        $src = (string)file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php');
-        $this->assertMatchesRegularExpression('/\$data = \$cache->load\(\$cache_id\).*?ftr_send_cache_headers\(\);/s', $src);
         $miss = self::render($feed);
         $hit = self::render($feed);
         $this->assertSame($miss, $hit);

@@ -35,8 +35,11 @@ final class FileCache
 		$this->cleanupFactor = max(0, $cleanupFactor);
 	}
 
-	/** @return string|false the entry saved for $id, or false if there is none, it expired or it is damaged */
-	public function load(string $id)
+	/**
+	 * @param int|null $expires set to the entry's expiry timestamp
+	 * @return string|false the entry saved for $id, or false if there is none, it expired or it is damaged
+	 */
+	public function load(string $id, ?int &$expires = null)
 	{
 		$file = $this->path($id);
 		if ($file === null || !is_file($file)) return false;
@@ -45,17 +48,20 @@ final class FileCache
 		$header = self::header(fgets($fh, 64));
 		$data = ($header !== null && $header[0] >= time()) ? stream_get_contents($fh) : false;
 		fclose($fh);
-		return ($data !== false && strlen($data) === $header[1]) ? $data : false;
+		if ($data === false || strlen($data) !== $header[1]) return false;
+		$expires = $header[0];
+		return $data;
 	}
 
-	public function save(string $data, string $id): bool
+	/** @param int|null $lifetime seconds this entry is served, if not the lifetime given to the constructor */
+	public function save(string $data, string $id, ?int $lifetime = null): bool
 	{
 		$file = $this->path($id, true);
 		if ($file === null) return false;
 		$tmp = dirname($file) . '/' . self::TEMP . bin2hex(random_bytes(8));
 		$fh = @fopen($tmp, 'xb');
 		if ($fh === false) return false;
-		$ok = fwrite($fh, sprintf("ftr1 %d %d\n", time() + $this->lifetime, strlen($data))) !== false
+		$ok = fwrite($fh, sprintf("ftr1 %d %d\n", time() + ($lifetime ?? $this->lifetime), strlen($data))) !== false
 			&& fwrite($fh, $data) === strlen($data);
 		$ok = fclose($fh) && $ok && chmod($tmp, 0640) && @rename($tmp, $file);
 		if (!$ok) {
