@@ -209,9 +209,10 @@ debug("Supplied URL: $url");
 if ((_FF_FTR_MODE == 'full') && isset($_REQUEST['key']) && ($key_index = ftr_find_api_key($_REQUEST['key'], $options->api_keys)) !== false) {
 	if (isset($_REQUEST['key_redirect']) && $_REQUEST['key_redirect'] === '0') {
 		$_REQUEST['hash'] = sha1($_REQUEST['key'].$url);
-		$_REQUEST['key'] = $key_index;
+		$_REQUEST['key'] = (string)$key_index;
 	} else {
-		$redirect = get_self_url();
+		// Relative, so that it is right whatever host, port and path the client reaches us by
+		$redirect = get_self_query();
 		if ($debug_mode) {
 			debug('Redirecting to hide access key, follow URL below to continue');
 			debug("Location: $redirect");
@@ -529,7 +530,7 @@ if ($options->caching) {
 		'v' => 3, // bumped for 3.9 parity changes (default parser, srcset, images=0, text output)
 		'max' => (int)$max,
 		'url' => (string)$url,
-		'valid_key' => (bool)$valid_key,
+		'key_index' => ($valid_key) ? (string)$key_index : null, // the feed's self link has the index and its hash
 		'accept' => (string)$accept,
 		'links' => (string)$links,
 		'images' => (bool)$images,
@@ -1458,15 +1459,21 @@ function get_trusted_base_url() {
 }
 
 function get_self_url() {
-	global $options, $url;
 	$base = get_trusted_base_url();
 	$script = isset($_SERVER['SCRIPT_NAME']) ? (string)$_SERVER['SCRIPT_NAME'] : '/makefulltextfeed.php';
 	$path = rtrim(str_replace('\\', '/', dirname($script)), '/');
 	if (!preg_match('!^/[a-zA-Z0-9_./\-]*$!', $path)) {
 		$path = '';
 	}
-	$_qs_url = (strtolower(substr($url, 0, 7)) == 'http://') ? substr($url, 7) : $url;
-	$self = $base.$path.'/makefulltextfeed.php?url='.urlencode($_qs_url);
+	return $base.$path.'/'.get_self_query();
+}
+
+/** This request relative to the application's directory, with an API key replaced by its index and a hash. */
+function get_self_query() {
+	global $options, $url;
+	// http:// is added again when the request comes in. Not to HTTP://, which would change the URL that is hashed.
+	$_qs_url = str_starts_with($url, 'http://') ? substr($url, 7) : $url;
+	$self = 'makefulltextfeed.php?url='.urlencode($_qs_url);
 
 	// hide API key if we can
 	if (isset($_GET['key']) && ($key_index = ftr_find_api_key($_GET['key'], $options->api_keys)) !== false) {

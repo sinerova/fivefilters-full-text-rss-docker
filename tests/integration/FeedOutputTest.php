@@ -761,7 +761,7 @@ PHP);
      * changes the output, and if it does, add it to outputChangingParameters() and to the cache id.
      */
     private const OTHER_PARAMETERS = [
-        'url' => 'in the cache id', 'key' => 'valid_key is in the cache id', 'hash' => 'valid_key', 'key_redirect' => 'valid_key',
+        'url' => 'in the cache id', 'key' => 'key_index is in the cache id', 'hash' => 'key_index', 'key_redirect' => 'key_index',
         'siteconfig' => 'user_submitted_config is in the cache id', 'accept' => 'in the cache id', 'html' => 'sets accept',
         'use_effective_url' => 'in the cache id', 'links' => 'in the cache id; no fixture has anchors, so the cache test cannot see it',
         'l' => 'alias of lang', 'inputhtml' => 'disables the cache', 'debug' => 'debug output',
