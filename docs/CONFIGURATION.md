@@ -55,7 +55,7 @@ Example requests: [calls.http](calls.http).
 
 ## Cache
 
-Results are cached on disk, in the `cache` volume. The cache is disposable: delete the volume to clear it. `apc` and `smart_cache` are on in the shipped config, but APCu is not installed in the image, so both switch themselves off at runtime.
+Results are cached on disk, in the `cache` volume. The cache is disposable: delete the volume to clear it.
 
 - An entry is the response as it was sent, kept for `cache_time` (120 minutes). Under PHP-FPM it is written after the response has been sent, so writing it does not delay the reader.
 - If not one article page could be fetched, the entry is kept for 5 minutes only, as the site may be back soon. `Cache-Control` and `Expires` tell clients how long an entry is still kept.

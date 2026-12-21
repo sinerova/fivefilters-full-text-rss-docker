@@ -108,9 +108,7 @@ class SiteConfig
 	
 	// the options below cannot be set in the config files which this class represents
 	
-	//public $cache_in_apc = false; // used to decide if we should cache in apc or not
 	public static $debug = false;
-	protected static $apc = false;
 	protected static $config_path_custom;
 	protected static $config_path_fallback;
 	protected static $config_cache = array();
@@ -128,22 +126,6 @@ class SiteConfig
 		}
 	}
 	
-	// enable APC caching of certain site config files?
-	// If enabled the following site config files will be 
-	// cached in APC cache (when requested for first time):
-	// * anything in site_config/custom/ and its corresponding file in site_config/standard/
-	// * the site config files associated with HTML fingerprints
-	// * the global site config file
-	// returns true if enabled, false otherwise
-	public static function use_apc($apc=true) {
-		if (!function_exists('apc_add')) {
-			if ($apc) self::debug('APC will not be used (function apc_add does not exist)');
-			return false;
-		}
-		self::$apc = $apc;
-		return $apc;
-	}
-
 	// return bool or null
 	public function insert_detected_image($use_default=true) {
 		if ($use_default) return (isset($this->insert_detected_image)) ? $this->insert_detected_image : $this->default_insert_detected_image;
@@ -199,14 +181,10 @@ class SiteConfig
 		self::add_to_cache($key, $config);
 	}
 
-	public static function add_to_cache($key, SiteConfig $config, $use_apc=true) {
+	public static function add_to_cache($key, SiteConfig $config) {
 		$key = strtolower($key);
 		if (substr($key, 0, 4) == 'www.') $key = substr($key, 4);
 		self::$config_cache[$key] = $config;
-		if (self::$apc && $use_apc) {
-			self::debug("Adding site config to APC cache with key sc.$key");
-			apc_add("sc.$key", $config);
-		}
 		self::debug("Cached site config with key $key");
 	}
 
@@ -217,24 +195,10 @@ class SiteConfig
 		if (array_key_exists($key, self::$config_cache)) {
 			self::debug("... site config for $key already loaded in this request");
 			return self::$config_cache[$key];
-		} elseif (self::$apc && ($sconfig = apc_fetch("sc.$key"))) {
-			self::debug("... site config for $key found in APCu");
-			return $sconfig;
 		}
 		return false;
 	}
 
-	public static function is_cached($key) {
-		$key = strtolower($key);
-		if (substr($key, 0, 4) == 'www.') $key = substr($key, 4);
-		if (array_key_exists($key, self::$config_cache)) {
-			return true;
-		} elseif (self::$apc && (bool)apc_fetch("sc.$key")) {
-			return true;
-		}
-		return false;
-	}
-	
 	public function append(SiteConfig $newconfig) {
 		// check for commands where we accept multiple statements (no test_url)
 		foreach (array('title', 'body', 'author', 'date', 'strip', 'strip_id_or_class', 'strip_image_src', 'single_page_link', 'single_page_link_in_feed', 'next_page_link', 'native_ad_clue') as $var) {
@@ -389,8 +353,6 @@ class SiteConfig
 		} else {
 			// return just secondary
 			//$config = self::build_from_array($config_lines);
-			// if APC caching is available and enabled, mark this for cache
-			//$config->cache_in_apc = true;
 			$config_final = $config_std;
 		}
 		self::add_to_cache_merged($host, $exact_host_match, $config_final);

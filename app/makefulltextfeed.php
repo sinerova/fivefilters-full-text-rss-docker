@@ -158,21 +158,6 @@ if (isset($_REQUEST['debug'])) {
 }
 
 ////////////////////////////////
-// Check for APC
-////////////////////////////////
-$options->apc = $options->apc && function_exists('apc_add');
-if ($options->apc) {
-	debug('APC is enabled and available on server');
-} else {
-	debug('APC is disabled or not available on server');
-}
-
-////////////////////////////////
-// Check for smart cache
-////////////////////////////////
-$options->smart_cache = $options->smart_cache && function_exists('apc_inc');
-
-////////////////////////////////
 // Check for feed URL
 ////////////////////////////////
 if (!isset($_REQUEST['url'])) { 
@@ -542,45 +527,31 @@ if ($options->caching) {
 		'keep_enclosures' => (bool)$options->keep_enclosures,
 		'remove_native_ads' => (bool)$options->remove_native_ads,
 	)));
-	$check_cache = true;
-	if ($options->apc && $options->smart_cache) {
-		apc_add("cache.$cache_id", 0, $options->cache_time*60);
-		$apc_cache_hits = (int)apc_fetch("cache.$cache_id");
-		$check_cache = ($apc_cache_hits >= 2);
-		apc_inc("cache.$cache_id");
-		if ($check_cache) {
-			debug('Cache key found in APC, we\'ll try to load cache file from disk');
-		} else {
-			debug('Cache key not found in APC');
-		}
-	}
-	if ($check_cache) {
-		$cache = get_cache();
-		if ($data = $cache->load($cache_id, $_expires)) {
-			if ($debug_mode) {
-				debug('Loaded cached copy');
-				exit;
-			}
-			ftr_send_cache_headers($_expires - time());
-			if ($format == 'json') {
-				if ($callback === null) {
-					header('Content-type: application/json; charset=UTF-8');
-				} else {
-					header('Content-type: application/javascript; charset=UTF-8');
-				}
-				header('X-content-type-options: nosniff');
-			} else {
-				header('Content-type: text/xml; charset=UTF-8');
-				header('X-content-type-options: nosniff');
-			}
-			if (headers_sent()) die('Some data has already been output, can\'t send RSS file');
-			if ($callback) {
-				echo "$callback($data);";
-			} else {
-				echo $data;
-			}
+	$cache = get_cache();
+	if ($data = $cache->load($cache_id, $_expires)) {
+		if ($debug_mode) {
+			debug('Loaded cached copy');
 			exit;
 		}
+		ftr_send_cache_headers($_expires - time());
+		if ($format == 'json') {
+			if ($callback === null) {
+				header('Content-type: application/json; charset=UTF-8');
+			} else {
+				header('Content-type: application/javascript; charset=UTF-8');
+			}
+			header('X-content-type-options: nosniff');
+		} else {
+			header('Content-type: text/xml; charset=UTF-8');
+			header('X-content-type-options: nosniff');
+		}
+		if (headers_sent()) die('Some data has already been output, can\'t send RSS file');
+		if ($callback) {
+			echo "$callback($data);";
+		} else {
+			echo $data;
+		}
+		exit;
 	}
 }
 
@@ -630,7 +601,6 @@ if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FT
 $extractor = new ContentExtractor(dirname(__FILE__).'/site_config/custom', dirname(__FILE__).'/site_config/standard');
 $extractor->debug = $debug_mode;
 SiteConfig::$debug = $debug_mode;
-SiteConfig::use_apc($options->apc);
 $extractor->fingerprints = $options->fingerprints;
 $extractor->allowedParsers = $options->allowed_parsers;
 // Default parser (3.9.5: html5php). Falls back to libxml if the configured one is not allowed.
@@ -1323,36 +1293,8 @@ foreach ($items as $key => $item) {
 
 // output feed
 debug('Done!');
-/*
-if ($debug_mode) {
-	$_apc_data = apc_cache_info('user');
-	var_dump($_apc_data); exit;
-}
-*/
 if (!$debug_mode) {
 	if ($format == 'json') $output->setFormat(($callback === null) ? JSON : JSONP);
-	$add_to_cache = $options->caching;
-	// is smart cache mode enabled?
-	if ($add_to_cache && $options->apc && $options->smart_cache) {
-		// yes, so only cache if this is the second request for this URL
-		$add_to_cache = ($apc_cache_hits >= 2);
-		// purge cache
-		if ($options->cache_cleanup > 0) {
-			if (rand(1, $options->cache_cleanup) == 1) {
-				// apc purge code adapted from from http://www.thimbleopensource.com/tutorials-snippets/php-apc-expunge-script
-				$_apc_data = apc_cache_info('user');
-				foreach ($_apc_data['cache_list'] as $_apc_item) {
-					// APCu keys incompatible with original APC keys, apparently fixed in newer versions, but not in 4.0.4
-					// So let's look for those keys and fix here (ctime -> creation_time, key -> info).
-					if (isset($_apc_item['ctime'])) $_apc_item['creation_time'] = $_apc_item['ctime'];
-					if (isset($_apc_item['key'])) $_apc_item['info'] = $_apc_item['key'];
-					if ($_apc_item['ttl'] > 0 && ($_apc_item['ttl'] + $_apc_item['creation_time'] < time())) {
-						apc_delete($_apc_item['info']);
-					}
-				}
-			}
-		}
-	}
 	// If not one page could be fetched, the site may be down for a moment: keep the result only for some minutes,
 	// but do keep it, so that a site with a lasting problem is not requested again every time.
 	$_lifetime = $options->cache_time*60;
@@ -1367,7 +1309,7 @@ if (!$debug_mode) {
 	$output->generateFeed();
 	$_body = ob_get_clean();
 	echo ($callback) ? "$callback($_body);" : $_body;
-	if ($add_to_cache) {
+	if ($options->caching) {
 		// Under PHP-FPM, the response goes to the client first, then the cache is written (and now and then cleaned).
 		if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
 		get_cache()->save($_body, $cache_id, $_lifetime);
