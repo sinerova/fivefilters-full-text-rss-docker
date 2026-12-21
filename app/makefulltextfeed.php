@@ -328,7 +328,7 @@ if (isset($_REQUEST['images']) && in_array($_REQUEST['images'], array('0', 'remo
 // Favour item titles in feed?
 ///////////////////////////////////////////////
 $favour_feed_titles = true;
-if ($options->favour_feed_titles == 'user') {
+if ($options->favour_feed_titles === 'user') {
 	$favour_feed_titles = (!isset($_REQUEST['use_extracted_title']) || $_REQUEST['use_extracted_title'] === '0');
 } else {
 	$favour_feed_titles = $options->favour_feed_titles;
@@ -338,7 +338,7 @@ if ($options->favour_feed_titles == 'user') {
 // Favour effective URL
 ///////////////////////////////////////////////
 $favour_effective_url = false;
-if ($options->favour_effective_url == 'user') {
+if ($options->favour_effective_url === 'user') {
 	$favour_effective_url = (isset($_REQUEST['use_effective_url']) && $_REQUEST['use_effective_url'] !== '0');
 } else {
 	$favour_effective_url = $options->favour_effective_url;
@@ -415,7 +415,8 @@ if (isset($_REQUEST['format']) && $_REQUEST['format'] === 'json') {
 // Should we do XSS filtering?
 /////////////////////////////////////
 if ($options->xss_filter === 'user') {
-	$xss_filter = isset($_REQUEST['xss']) && $_REQUEST['xss'] !== '0';
+	// extract.php filters unless the request has xss=0, makefulltextfeed.php only if it has xss
+	$xss_filter = ($_REQUEST['xss'] ?? (_FF_FTR_MODE === 'simple' ? '1' : '0')) !== '0';
 } else {
 	$xss_filter = $options->xss_filter;
 }
@@ -495,7 +496,7 @@ if (!empty($options->proxy_servers)) {
 		if ($proxy === true) {
 			$proxy = array_rand($options->proxy_servers);
 		}
-		if (is_string($options->proxy_servers[$proxy]) && $options->proxy_servers[$proxy] === 'direct') {
+		if (in_array($options->proxy_servers[$proxy], array('direct', array()), true)) {
 			debug('Proxy will not be used');
 			$proxy = false;
 		} else {
@@ -674,7 +675,6 @@ if ($accept !== 'html') {
 	//$feed->set_feed_url($url); // colons appearing in the URL's path get encoded
 	$feed->feed_url = $url;
 	$feed->set_autodiscovery_level(\SimplePie\SimplePie::LOCATOR_NONE);
-	$feed->set_timeout(20);
 	$feed->enable_cache(false);
 	$feed->set_stupidly_fast(true);
 	$feed->enable_order_by_date(false); // we don't want to do anything to the feed
