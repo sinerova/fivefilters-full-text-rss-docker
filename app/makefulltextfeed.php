@@ -67,6 +67,8 @@ function autoload($class_name) {
 		'SimplePie_HumbleHttpAgent' => 'humble-http-agent/SimplePie_HumbleHttpAgent.php',
 		'CookieJar' => 'humble-http-agent/CookieJar.php',
 		'HumbleHttpAgentDummy' => 'humble-http-agent/HumbleHttpAgentDummy.php',
+		// URL validation and the SSRF guard
+		'SafeHttpUrl' => 'SafeHttpUrl.php',
 		// Disk cache of results
 		'FileCache' => 'FileCache.php',
 		// Language detect
@@ -193,7 +195,7 @@ if (preg_match('!^[a-z][a-z0-9+.\-]*://!i', $url) && !preg_match('!^https?://.+!
 if (!preg_match('!^https?://.+!i', $url)) {
 	$url = 'http://'.$url;
 }
-$url = validate_url($url);
+$url = SafeHttpUrl::normalise($url);
 if (!$url) { http_response_code(400); die('Invalid URL supplied'); }
 
 debug("Supplied URL: $url");
@@ -1483,35 +1485,6 @@ function get_self_url() {
 	return $self;
 }
 
-function validate_url($url) {
-	if (function_exists('idn_to_ascii')) {
-		if ($host = @parse_url($url, PHP_URL_HOST)) {
-			if (defined('INTL_IDNA_VARIANT_UTS46')) {
-				$puny = idn_to_ascii($host, 0, INTL_IDNA_VARIANT_UTS46);
-			} else {
-				$puny = idn_to_ascii($host);
-			}
-			if ($puny !== false && $host != $puny) {
-				$pos = strpos($url, $host);
-				if ($pos !== false) {
-					$url = substr_replace($url, $puny, $pos, strlen($host));
-				}
-			}
-		}
-	}
-	$url = filter_var($url, FILTER_SANITIZE_URL);
-	$test = filter_var($url, FILTER_VALIDATE_URL);
-	// deal with bug http://bugs.php.net/51192 (present in PHP 5.2.13 and PHP 5.3.2)
-	if ($test === false) {
-		$test = filter_var(strtr($url, '-', '_'), FILTER_VALIDATE_URL);
-	}
-	if ($test !== false && $test !== null && preg_match('!^https?://!i', $url)) {
-		return $url;
-	} else {
-		return false;
-	}
-}
-
 function get_base_url($dom, $url=null) {
 	// the first <base href> in <head>
 	$base = '';
@@ -1574,6 +1547,14 @@ function get_excerpt($text, $num_words=55, $more=null) {
 	return $text;
 }
 
+/** Is $part, an entry of allowed_urls or blocked_urls, in $url? The entry may be international (bücher.example/café). */
+function url_contains($url, $part) {
+	if (stristr($url, $part) !== false) return true;
+	if (!preg_match('/[^\x00-\x7F]/', $part)) return false;
+	$unicode = Uri\WhatWg\Url::parse($url)?->toUnicodeString();
+	return $unicode !== null && mb_stripos(rawurldecode($unicode), $part, 0, 'UTF-8') !== false;
+}
+
 function url_allowed($url) {
 	global $options;
 	if (!empty($options->allowed_hosts)) {
@@ -1582,7 +1563,7 @@ function url_allowed($url) {
 	if (!empty($options->allowed_urls)) {
 		$allowed = false;
 		foreach ($options->allowed_urls as $allowurl) {
-			if (stristr($url, $allowurl) !== false) {
+			if (url_contains($url, $allowurl)) {
 				$allowed = true;
 				break;
 			}
@@ -1590,7 +1571,7 @@ function url_allowed($url) {
 		if (!$allowed) return false;
 	} else {
 		foreach ($options->blocked_urls as $blockurl) {
-			if (stristr($url, $blockurl) !== false) {
+			if (url_contains($url, $blockurl)) {
 				return false;
 			}
 		}

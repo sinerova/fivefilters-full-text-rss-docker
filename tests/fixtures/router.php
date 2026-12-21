@@ -5,6 +5,16 @@
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
+if (str_starts_with($path, '/request-line/')) {
+    // For InternationalUrlFetchTest.php: the Host header and the request target, as received.
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!DOCTYPE html><html><head><title>Request</title></head><body><article><p>Requested: '
+        . htmlspecialchars($_SERVER['HTTP_HOST'] . ' ' . $_SERVER['REQUEST_URI']) . '</p>'
+        . str_repeat('<p>An ordinary paragraph of the article, with several commas, enough words, and full sentences, so that it is extracted.</p>', 3)
+        . '</article></body></html>';
+    return true;
+}
+
 switch ($path) {
     case '/article.html':
         header('Content-Type: text/html; charset=utf-8');

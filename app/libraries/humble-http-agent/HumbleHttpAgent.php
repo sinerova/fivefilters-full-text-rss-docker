@@ -19,6 +19,7 @@
  * - 2026-12-10: redirect targets (Location headers and meta refresh) are resolved with Uri\WhatWg\Url, as a
  *   browser resolves them; an agent's transfers share one connection cache and TLS session cache (not DNS); and
  *   before each request is sent, a check stops it unless its connection, new or reused, is to a vetted address.
+ * - 2026-12-21: international URLs are converted to ASCII by SafeHttpUrl::normalise(), not stripped.
  */
 
 require_once dirname(__FILE__).'/../SafeHttpUrl.php';
@@ -336,25 +337,6 @@ class HumbleHttpAgent
 		}
 	}
 	
-	public function convertIdn($url) {
-		if (function_exists('idn_to_ascii')) {
-			if ($host = @parse_url($url, PHP_URL_HOST)) {
-				if (defined('INTL_IDNA_VARIANT_UTS46')) {
-					$puny = idn_to_ascii($host, 0, INTL_IDNA_VARIANT_UTS46);
-				} else {
-					$puny = idn_to_ascii($host);
-				}
-				if ($puny !== false && $host != $puny) {
-					$pos = strpos($url, $host);
-					if ($pos !== false) {
-						$url = substr_replace($url, $puny, $pos, strlen($host));
-					}
-				}
-			}
-		}
-		return $url;
-	}
-
 	public function rewriteUrls($url) {
 		foreach ($this->rewriteUrls as $find => $action) {
 			if (strpos($url, $find) !== false) {
@@ -379,22 +361,13 @@ class HumbleHttpAgent
 	}
 	
 	public function validateUrl($url) {
-		$url = filter_var($url, FILTER_SANITIZE_URL);
-		$test = filter_var($url, FILTER_VALIDATE_URL);
-		// deal with bug http://bugs.php.net/51192 (present in PHP 5.2.13 and PHP 5.3.2)
-		if ($test === false) {
-			$test = filter_var(strtr($url, '-', '_'), FILTER_VALIDATE_URL);
-		}
-		if ($test !== false && $test !== null && preg_match('!^https?://!i', $url)) {
-			// SSRF guard: every outbound request (including each redirect hop) must target a public address
-			if (SafeHttpUrl::resolve($url, $this->hostIpCache) === false) {
-				$this->debug('Blocked URL (scheme, port, or non-public address): '.$url);
-				return false;
-			}
-			return $url;
-		} else {
+		$url = SafeHttpUrl::normalise($url);
+		// SSRF guard: every outbound request (including each redirect hop) must target a public address
+		if ($url !== false && SafeHttpUrl::resolve($url, $this->hostIpCache) === false) {
+			$this->debug('Blocked URL (scheme, port, or non-public address): '.$url);
 			return false;
 		}
+		return $url;
 	}
 	
 	public function isDeadlineExceeded() {
@@ -435,8 +408,11 @@ class HumbleHttpAgent
 				continue;
 			}
 			$this->debug("......adding to pool");
-			$req_url = $this->rewriteUrls($url);
-			$req_url = $this->convertIdn($req_url);
+			$req_url = SafeHttpUrl::normalise($this->rewriteUrls($url));
+			if ($req_url === false) {
+				$this->debug('Invalid URL after rewriting: '.$url);
+				continue;
+			}
 			$req_url = ($this->rewriteHashbangFragment) ? $this->rewriteHashbangFragment($req_url) : $req_url;
 			$req_url = $this->removeFragment($req_url);
 			if (!empty($this->headerOnlyTypes) && !isset($this->requests[$orig]['wrongGuess']) && $this->possibleUnsupportedType($req_url)) {
