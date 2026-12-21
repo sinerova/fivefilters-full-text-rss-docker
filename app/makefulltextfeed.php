@@ -29,8 +29,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // For more request parameters, see http://help.fivefilters.org/customer/portal/articles/226660-usage
 
 libxml_use_internal_errors(true);
-// External entity loading is disabled by default since PHP 8.0 (function deprecated).
-if (PHP_VERSION_ID < 80000) libxml_disable_entity_loader(true);
 // Never send errors to clients (path/stack-trace disclosure, corrupts XML output); log instead.
 ini_set("display_errors", 0);
 ini_set("log_errors", 1);
@@ -399,8 +397,6 @@ if ($options->detect_language === 'user') {
 	$detect_language = $options->detect_language;
 }
 
-$use_cld = extension_loaded('cld');
-
 /////////////////////////////////////
 // Check for valid format
 // (stick to RSS (or RSS as JSON) for the time being)
@@ -624,8 +620,6 @@ if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FT
 	}
 	$http = new HumbleHttpAgent($_req_options);
 	$http->debug = $debug_mode;
-	// User agents can now be set in site config files using the http_header directive
-	//$http->userAgentMap = $options->user_agents;
 	$http->headerOnlyTypes = array_keys($options->content_type_exc);
 	$http->rewriteUrls = $options->rewrite_url;
 	unset($_req_options);
@@ -785,7 +779,6 @@ foreach ($items as $key => $item) {
 debug('--------');
 debug('Fetching feed items');
 $http->fetchAll($urls_sanitized);
-//$http->cacheAll();
 
 // count number of items added to full feed
 $item_count = 0;
@@ -1239,25 +1232,15 @@ foreach ($items as $key => $item) {
 		if (!$language) $language = $feed->get_language();
 		if (($detect_language == 3 || (!$language && $detect_language == 2)) && $text_sample) {
 			try {
-				if ($use_cld) {
-					// Use PHP-CLD extension
-					$php_cld = 'CLD\detect'; // in quotes to prevent PHP 5.2 parse error
-					$res = $php_cld($text_sample);
-					if (is_array($res) && count($res) > 0) {
-						$language = $res[0]['code'];
-					}	
-				} else {
-					//die('what');
-					// Use PEAR's Text_LanguageDetect
-					if (!isset($l))	{
-						$l = new Text_LanguageDetect();
-						$l->setNameMode(2); // return ISO 639-1 codes (e.g. "en")
-					}
-					$l_result = $l->detect($text_sample, 1);
-					if (count($l_result) > 0) {
-						$language = key($l_result);
-						debug('Language detected: '.$language);
-					}
+				// Use PEAR's Text_LanguageDetect
+				if (!isset($l))	{
+					$l = new Text_LanguageDetect();
+					$l->setNameMode(2); // return ISO 639-1 codes (e.g. "en")
+				}
+				$l_result = $l->detect($text_sample, 1);
+				if (count($l_result) > 0) {
+					$language = key($l_result);
+					debug('Language detected: '.$language);
 				}
 			} catch (Exception $e) {
 				//die('error: '.$e);	

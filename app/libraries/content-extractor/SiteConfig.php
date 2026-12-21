@@ -41,10 +41,6 @@ class SiteConfig
 	// Additional HTTP headers to send (associative array)
 	public $http_header = array();
 	
-	// Process HTML with tidy before creating DOM (bool or null if undeclared)
-	public $tidy = null;
-	protected $default_tidy = true; // used if undeclared
-	
 	// Autodetect title/body if xpath expressions fail to produce results.
 	// Note that this applies to title and body separately, ie. 
 	//   * if we get a body match but no title match, this option will determine whether we autodetect title 
@@ -161,11 +157,6 @@ class SiteConfig
 	}
 
 	// return bool or null
-	public function tidy($use_default=true) {
-		if ($use_default) return (isset($this->tidy)) ? $this->tidy : $this->default_tidy;
-		return $this->tidy;
-	}
-	
 	// return bool or null
 	public function prune($use_default=true) {
 		if ($use_default) return (isset($this->prune)) ? $this->prune : $this->default_prune;
@@ -265,7 +256,7 @@ class SiteConfig
 		}
 		// check for single statement commands
 		// we do not overwrite existing non null values
-		foreach (array('tidy', 'prune', 'parser', 'autodetect_on_failure', 'insert_detected_image', 'skip_json_ld') as $var) {
+		foreach (array('prune', 'parser', 'autodetect_on_failure', 'insert_detected_image', 'skip_json_ld') as $var) {
 			if ($this->$var === null) $this->$var = $newconfig->$var;
 		}
 		// treat find_string and replace_string separately (don't apply array_unique) (thanks fabrizio!)
@@ -449,7 +440,7 @@ class SiteConfig
 			if (in_array($command, array('title', 'body', 'author', 'date', 'strip', 'strip_id_or_class', 'strip_image_src', 'single_page_link', 'single_page_link_in_feed', 'next_page_link', 'native_ad_clue', 'http_header', 'test_url', 'find_string', 'replace_string'))) {
 				array_push($config->$command, $val);
 			// check for single statement commands that evaluate to true or false
-			} elseif (in_array($command, array('tidy', 'prune', 'autodetect_on_failure', 'insert_detected_image', 'skip_json_ld'))) {
+			} elseif (in_array($command, array('prune', 'autodetect_on_failure', 'insert_detected_image', 'skip_json_ld'))) {
 				$config->$command = ($val == 'yes');
 			// check for single statement commands stored as strings
 			} elseif (in_array($command, array('parser'))) {
