@@ -79,7 +79,8 @@ final class LicenceFilesTest extends TestCase
         $this->assertStringContainsString('This is a modified version of Full-Text RSS 3.8', $fork);
         $this->assertMatchesRegularExpression('/Since \d{4}-\d{2}-\d{2} it has been changed/', $fork);
 
-        preg_match_all('/^(\d+\.\d+\.\d+-hardened)\b(.*)$/m', $fork, $releases, PREG_SET_ORDER);
+        // YYYY.M.N, and before 2026.12.1 the upstream version with "-hardened".
+        preg_match_all('/^(\d+(?:\.\d+){2,}(?:-hardened)?)(.*)$/m', $fork, $releases, PREG_SET_ORDER);
         $this->assertSame(
             ['3.8.3-hardened', '3.8.2-hardened', '3.8.1-hardened'],
             array_slice(array_column($releases, 1), -3),

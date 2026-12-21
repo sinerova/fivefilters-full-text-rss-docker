@@ -9,8 +9,8 @@ under the image's tag with "-source" appended:
 
     ghcr.io/sinerova/fivefilters-full-text-rss:<tag>-source
 
-For example, ghcr.io/sinerova/fivefilters-full-text-rss:3.8.5-hardened-source for
-3.8.5-hardened, and latest-source for latest. It is published for the same platforms as the
+For example, ghcr.io/sinerova/fivefilters-full-text-rss:2026.12.1-source for
+2026.12.1, and latest-source for latest. It is published for the same platforms as the
 image (linux/amd64 and linux/arm64), and each platform's copy matches that platform's image.
 It holds:
 
