@@ -397,6 +397,22 @@ switch ($path) {
             . '<p>The closing paragraph has more ordinary prose, commas, and sentences.</p></div></body></html>';
         return true;
 
+    case '/titled/':
+    case '/titled/page':
+    case '/titled/full':
+        // For SiteRuleStringTest.php. With <base href="/titled/">, an empty link leads to /titled/, another page.
+        header('Content-Type: text/html; charset=utf-8');
+        $text = match ($path) {
+            '/titled/' => 'The home page',
+            '/titled/full' => 'The full article',
+            default => htmlspecialchars($_GET['text']) . ' of the article',
+        };
+        echo '<!DOCTYPE html><html lang="en"><head><base href="/titled/"><title>' . htmlspecialchars($_GET['title'] ?? 'Other') . '</title></head><body>'
+            . "<article><h2>Second heading</h2><p>$text, which goes on for some words, with commas, and more.</p>"
+            . str_repeat('<p>An ordinary paragraph of the article, with several commas, enough words, and full sentences, so that it is extracted.</p>', 3)
+            . '</article><a id="full" href="full">Full article</a></body></html>';
+        return true;
+
     case '/parity/latin1.html':
     case '/parity/cp1252.html':
     case '/parity/sjis.html':

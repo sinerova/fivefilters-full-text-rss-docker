@@ -55,6 +55,27 @@ final class SiteConfigAndExtractorTest extends TestCase
         $this->assertSame(array('B'), $config->replace_string);
     }
 
+    /** SiteConfig caches the configs it builds: rules added for one page must not stay for the host's next page. */
+    public function testRulesAddedForOnePageDoNotStayInTheCache(): void
+    {
+        file_put_contents($this->tmpDir . '/custom/reuse.example.txt', "find_string: A\nreplace_string: B\n");
+        file_put_contents($this->tmpDir . '/standard/reuse.example.txt', "strip: //aside\nfind_string: C\nreplace_string: D\n");
+        file_put_contents($this->tmpDir . '/standard/fingerprint.example.txt', "strip_id_or_class: only-for-this-cms\n");
+        file_put_contents($this->tmpDir . '/standard/global.txt', "find_string: E\nreplace_string: F\n");
+        $extractor = new ContentExtractor($this->tmpDir . '/custom', $this->tmpDir . '/standard');
+        $extractor->fingerprints = array('made-with-cms' => 'fingerprint.example');
+        $first = $extractor->buildSiteConfig('http://reuse.example/1', '<html>made-with-cms</html>');
+        $this->assertSame(array('only-for-this-cms'), $first->strip_id_or_class);
+        for ($i = 2; $i < 5; $i++) {
+            $config = $extractor->buildSiteConfig("http://reuse.example/$i", '<html></html>');
+            $this->assertSame(array(), $config->strip_id_or_class, 'a page without the fingerprint');
+            $this->assertSame(array('A', 'C', 'E'), $config->find_string, 'each rule once');
+            $this->assertSame(array('B', 'D', 'F'), $config->replace_string);
+        }
+        // merged once more from the same two cached files, for an exact host match
+        $this->assertSame(array('A', 'C'), SiteConfig::build('reuse.example', true)->find_string);
+    }
+
     public function testTextOnlyBodyDoesNotEmitNullPropertyWarnings(): void
     {
         $extractor = new ContentExtractor($this->tmpDir . '/custom', $this->tmpDir . '/standard');

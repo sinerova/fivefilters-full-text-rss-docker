@@ -392,6 +392,7 @@ class SiteConfig
 		// merge with primary
 		} elseif ($config_std && $config) {
 			self::debug('. merging config files');
+			$config = clone $config; // the original stays in the cache
 			$config->append($config_std);
 			$config_final = $config;
 		} else {
