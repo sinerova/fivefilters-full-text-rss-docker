@@ -142,8 +142,7 @@ $options->multipage = true;
 //  * Enable caching: true
 // Cache files are written to disk (in cache/ subfolders - which must be writable).
 // Initially it's best to keep this disabled to make sure everything works
-// as expected. If you have APC enabled, please also see smart_cache in the
-// advanced section.
+// as expected.
 $options->caching = true;
 
 // Cache time (minutes)
@@ -423,24 +422,6 @@ $options->proxy = true;
 //    &proxy=example1 to specify one of the proxies listed in $options->proxy_servers
 // Note: Only proxy servers listed in the config file can be used.
 $options->allow_proxy_override = true;
-
-// Use APC user cache?
-// ----------------------
-// If enabled we will store site config files (when requested 
-// for the first time) in APC's user cache. Keys prefixed with 'sc.'
-// This improves performance by reducing disk access.
-// Note: this has no effect if APC is unavailable on your server.
-$options->apc = true;
-
-// Smart cache (experimental)
-// ----------------------
-// With this option enabled we will not cache to disk immediately.
-// We will store the cache key in APC and if it's requested again
-// we will cache results to disk. Keys prefixed with 'cache.'
-// This improves performance by reducing disk access.
-// Note: this has no effect if APC is disabled or unavailable on your server,
-// or if you have caching disabled.
-$options->smart_cache = true;
 
 // Fingerprints
 // ----------------------

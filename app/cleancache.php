@@ -37,21 +37,6 @@ require_once dirname(__FILE__).'/libraries/FileCache.php';
 require_once dirname(__FILE__).'/config.php';
 if (!$options->caching) die('Caching is disabled');
 
-// clean APC cache
-if ($options->apc && function_exists('apc_delete')) {
-	$_apc_data = apc_cache_info('user');
-	foreach ($_apc_data['cache_list'] as $_apc_item) {
-		//var_dump($_apc_item); exit;
-		// APCu keys incompatible with original APC keys, apparently fixed in newer versions, but not in 4.0.4
-		// So let's look for those keys and fix here (ctime -> creation_time, key -> info).
-		if (isset($_apc_item['ctime'])) $_apc_item['creation_time'] = $_apc_item['ctime'];
-		if (isset($_apc_item['key'])) $_apc_item['info'] = $_apc_item['key'];
-		if ($_apc_item['ttl'] > 0 && ($_apc_item['ttl'] + $_apc_item['creation_time'] < time())) {
-			apc_delete($_apc_item['info']);
-		}
-	}
-}
-
 // clean the rss (non-key) and rss (key) caches: expired entries, and the files of earlier versions' Zend_Cache
 foreach (array('rss', 'rss-with-key') as $_dir) {
 	$cache = new FileCache($options->cache_dir.'/'.$_dir, $options->cache_time*60, (int)$options->cache_directory_level);
