@@ -700,8 +700,8 @@ class ContentExtractor
 				}
 			}
 			foreach ($this->body->getElementsByTagName('img') as $e) {
-				$_src = (string)$e->getAttribute('src');
-				if ($e->hasAttribute('data-src') && (str_contains($_src, 'data:image') || str_contains($_src, '.gif'))) {
+				$_src = trim((string)$e->getAttribute('src'));
+				if (trim((string)$e->getAttribute('data-src')) !== '' && ($_src === '' || str_contains($_src, 'data:image') || str_contains($_src, '.gif'))) {
 					$e->setAttribute('src', $e->getAttribute('data-src'));
 					$e->removeAttribute('data-src');
 				}

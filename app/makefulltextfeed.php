@@ -1090,6 +1090,7 @@ foreach ($items as $key => $item) {
 				foreach (iterator_to_array($content_block->getElementsByTagName('a')) as $_a) {
 					$_a->replaceWith(...iterator_to_array($_a->childNodes));
 				}
+				if ($content_block->localName === 'a') $content_inner = true; // the whole article is one link
 			}
 			unset($_n, $_p, $_a);
 			// get text sample for language detection
@@ -1700,10 +1701,13 @@ function resolve_url($base, $url) {
 function make_absolute($base, $elem) {
 	$base = parse_base_url($base);
 	if ($base === null) return;
-	foreach(array('a'=>'href', 'img'=>'src') as $tag => $attr) {
+	$attrs = array('a'=>'href', 'img'=>'src', 'video'=>'src', 'audio'=>'src', 'source'=>'src', 'track'=>'src');
+	foreach ($attrs as $tag => $attr) {
 		foreach ($elem->getElementsByTagName($tag) as $e) make_absolute_attr($base, $e, $attr);
 		if ($elem->localName == $tag) make_absolute_attr($base, $elem, $attr);
 	}
+	foreach ($elem->getElementsByTagName('video') as $e) make_absolute_attr($base, $e, 'poster');
+	if ($elem->localName == 'video') make_absolute_attr($base, $elem, 'poster');
 	// srcset on <img> and <picture><source> (3.9.5: relative srcset URLs rewritten to absolute form)
 	foreach (array('img', 'source') as $tag) {
 		foreach ($elem->getElementsByTagName($tag) as $e) make_absolute_srcset($base, $e);
@@ -1726,6 +1730,7 @@ function make_absolute_attr($base, $e, $attr) {
 		// Trim leading and trailing white space. I don't really like this but 
 		// unfortunately it does appear on some sites. e.g.  <img src=" /path/to/image.jpg" />
 		$url = trim(str_replace('%20', ' ', $e->getAttribute($attr)));
+		if ($url === '' && $attr !== 'href') return; // no image or media, rather than the page's own URL
 		$url = str_replace(' ', '%20', $url);
 		if (!preg_match('!^https?://!i', $url)) {
 			if ($absolute = resolve_url($base, $url)) {
