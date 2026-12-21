@@ -278,14 +278,6 @@ if (file_exists('custom_init.php')) require 'custom_init.php';
 ///////////////////////////////////////////////
 if (!url_allowed($url)) { http_response_code(403); die($options->blocked_message); }
 
-// Refuse targets the SSRF guard will not fetch (loopback, private, metadata, bad port...).
-// Generic message on purpose: do not reveal which check failed or what the host resolves to.
-require_once dirname(__FILE__).'/libraries/SafeHttpUrl.php';
-if (!isset($_REQUEST['inputhtml']) && SafeHttpUrl::resolve($url) === false) {
-	http_response_code(400);
-	die('This URL cannot be fetched');
-}
-
 ///////////////////////////////////////////////
 // Max entries
 // see config.php to find these values
@@ -629,6 +621,14 @@ if (isset($_REQUEST['inputhtml']) && is_string($_REQUEST['inputhtml']) && _FF_FT
 	$http->headerOnlyTypes = array_keys($options->content_type_exc);
 	$http->rewriteUrls = $options->rewrite_url;
 	unset($_req_options);
+	// Refuse targets the SSRF guard will not fetch (loopback, private, metadata, bad port...).
+	// Generic message on purpose: do not reveal which check failed or what the host resolves to.
+	// This looks the host up, so it comes after the cache; the agent keeps the answer for the fetch.
+	if ($http->validateUrl($url) === false) {
+		http_response_code(400);
+		header('Cache-Control: no-store'); // DNS may answer again in a moment
+		die('This URL cannot be fetched');
+	}
 }
 
 //////////////////////////////////
