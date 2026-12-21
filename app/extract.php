@@ -56,13 +56,5 @@ $_POST['lang'] = '2';
 // Additional meta elements might still be useful (e.g. og/twitter elements),
 // so we're commeting this out from FTR 3.7
 //$_POST['exc'] = '1';
-// Enable XSS filtering (unless explicitly disabled)
-if (isset($_POST['xss'])) {
-	$_POST['xss'] = ($_POST['xss'] === '0') ? '0' : '1';
-} elseif (isset($_GET['xss'])) {
-	$_GET['xss'] = ($_GET['xss'] === '0') ? '0' : '1';
-} else {
-	$_POST['xss'] = '1';
-}
 
 require 'makefulltextfeed.php';

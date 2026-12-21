@@ -144,6 +144,13 @@ switch ($path) {
         header('Location: file:///etc/passwd', true, 302);
         return true;
 
+    case '/redirect-feed.xml':
+        $base = 'http://127.0.0.1:' . ($_SERVER['SERVER_PORT'] ?? 8082);
+        header('Content-Type: application/rss+xml; charset=utf-8');
+        echo '<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Redirects</title><item><title>Feed title</title>'
+            . "<link>$base/redirect-ok</link><guid isPermaLink=\"false\">r1</guid><description>short</description></item></channel></rss>";
+        return true;
+
     case '/redirect-ok':
         header('Location: /article.html', true, 301);
         return true;
