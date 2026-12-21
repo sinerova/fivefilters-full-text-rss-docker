@@ -61,6 +61,7 @@ Results are cached on disk, in the `cache` volume. The cache is disposable: dele
 - If not one article page could be fetched, the entry is kept for 5 minutes only, as the site may be back soon. `Cache-Control` and `Expires` tell clients how long an entry is still kept.
 - Entries are spread over 16 subdirectories per level, `cache_directory_level` levels deep (1; 0 to 8).
 - About one write in `cache_cleanup` (100) also deletes expired entries, interrupted writes and entries in the format of earlier images. With `cache_cleanup` set to 0 nothing deletes them: `cleancache.php` is not served, and it refuses to run under that name.
+- A cached result is served without looking up the host of its URL, so also while DNS fails.
 
 ## Volumes and paths
 
