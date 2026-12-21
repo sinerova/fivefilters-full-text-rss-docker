@@ -139,6 +139,17 @@ final class HtmlSanitizer
 		return $root->innerHTML;
 	}
 
+	/**
+	 * $text without HTML tags, for titles and other plain text that a reader may show as HTML. strip_tags() also
+	 * drops everything after a < that is no tag. This keeps such a < ("I <3 PHP"), and puts a space after it
+	 * where it, or what is left once control characters are removed, could be read as a tag ("if x <y").
+	 */
+	public static function stripTags(string $text): string
+	{
+		$text = (string)preg_replace('~<[a-z/!?](?:"[^"]*"|\'[^\']*\'|[^"\'<>])*+>~i', '', $text);
+		return (string)preg_replace('/<(?![ \t\r\n0-9<=])/', '< ', $text);
+	}
+
 	/** Copies $src (without children) into $parent. @return Dom\Element where its children go */
 	private static function copy(Dom\Element $src, Dom\HTMLDocument $out, Dom\Element $parent): Dom\Element
 	{

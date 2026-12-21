@@ -102,8 +102,8 @@ class ContentExtractor
 		if (substr($host, 0, 4) == 'www.') $host = substr($host, 4);
 		// let's build from site_config/custom/ and standard/
 		$config = SiteConfig::build($host);
-		// if no match, use defaults
-		if (!$config) $config = new SiteConfig();
+		// if no match, use defaults. The config is also in SiteConfig's cache: append to a copy.
+		$config = $config ? clone $config : new SiteConfig();
 		// load fingerprint config?
 		if ($config->autodetect_on_failure()) {
 			// check HTML for fingerprints
@@ -203,6 +203,7 @@ class ContentExtractor
 		foreach ($this->config->next_page_link as $pattern) {
 			$elems = self::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
+				if (trim($elems) === '') continue; // e.g. substring-before() without a match
 				$this->nextPageUrl = trim($elems);
 				break;
 			} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
@@ -232,6 +233,7 @@ class ContentExtractor
 			// $this->debug("Trying $pattern");
 			$elems = self::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
+				if (trim($elems) === '') continue; // e.g. substring-before() without a match
 				$this->title = trim($elems);
 				$this->debug('Title expression evaluated as string: '.$this->title);
 				$this->debug("...XPath match: $pattern");

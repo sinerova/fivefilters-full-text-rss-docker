@@ -1407,7 +1407,7 @@ function ftr_send_cache_headers() {
 function sanitize_plain_title($text) {
 	if ($text === null) return '';
 	$decoded = htmlspecialchars_decode((string)$text, ENT_QUOTES);
-	return trim(strip_tags($decoded));
+	return trim(HtmlSanitizer::stripTags($decoded));
 }
 
 function get_trusted_base_url() {
@@ -1546,7 +1546,7 @@ function is_ssl() {
 // http://core.trac.wordpress.org/browser/tags/3.5.1/wp-includes/formatting.php#L2173
 function get_excerpt($text, $num_words=55, $more=null) {
 	if (null === $more) $more = '…';
-	$text = strip_tags($text);
+	$text = HtmlSanitizer::stripTags($text);
 	//TODO: Check if word count is based on single characters (East Asian characters)
 	/*
 	if (1==2) {
@@ -1777,7 +1777,8 @@ function get_single_page($item, $html, $url) {
 			$elems = ContentExtractor::evaluate($xpath, $pattern);
 			if (is_string($elems)) {
 				$single_page_url = trim($elems);
-				break;
+				if ($single_page_url !== '') break; // '': e.g. substring-before() without a match
+				$single_page_url = null;
 			} elseif ($elems instanceof Dom\NodeList && $elems->length > 0) {
 				foreach ($elems as $item) {
 					if ($item instanceof Dom\Element && $item->hasAttribute('href')) {
