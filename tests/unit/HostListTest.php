@@ -34,6 +34,10 @@ final class HostListTest extends TestCase
             'no host' => ['/relative/path', ['example.com'], false],
             'empty list entry ignored' => ['http://example.com/', ['', '.'], false],
             'empty list' => ['http://example.com/', [], false],
+            'IDN, both in Unicode' => ['http://www.bücher.example/', ['bücher.example'], true],
+            'IDN, URL in punycode' => ['http://xn--bcher-kva.example/', ['Bücher.example'], true],
+            'IDN, entry in punycode' => ['http://bücher.example/', ['xn--bcher-kva.example'], true],
+            'IDN, another host' => ['http://bcher.example/', ['bücher.example'], false],
         ];
     }
 }
