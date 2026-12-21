@@ -9,6 +9,8 @@
  * only plain scalar strings are used; values are reduced to text (tags removed, entities decoded,
  * whitespace collapsed). Callers still escape for their output format.
  */
+require_once __DIR__ . '/HtmlSanitizer.php';
+
 final class JsonLd {
 	const MAX_SCRIPTS = 10;
 	const MAX_BYTES = 524288;
@@ -137,8 +139,8 @@ final class JsonLd {
 		if (!is_string($value)) return null;
 		// Tags are removed before and after decoding: markup that arrives entity-encoded (&lt;img ...&gt;)
 		// would otherwise come out as real markup. These fields are plain text by definition.
-		$value = html_entity_decode(strip_tags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-		$value = strip_tags($value);
+		$value = html_entity_decode(HtmlSanitizer::stripTags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		$value = HtmlSanitizer::stripTags($value);
 		$value = preg_replace('/[\p{Cc}\p{Cf}\s]+/u', ' ', $value);
 		if ($value === null) return null; // invalid UTF-8
 		$value = trim($value);
