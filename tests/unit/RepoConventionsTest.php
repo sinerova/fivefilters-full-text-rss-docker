@@ -407,6 +407,16 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertMatchesRegularExpression('~^' . preg_quote($v[1], '~') . ' \(\d{4}-\d{2}-\d{2}\)$~m', self::read('app/changelog.txt'), 'app/changelog.txt (the AGPL 5(a) modification notice) needs a dated entry for ' . $v[1]);
     }
 
+    /** A tag that the release workflow does not listen to publishes nothing, and says nothing. */
+    public function testVersionIsYearMonthNumberAndItsTagStartsTheReleaseWorkflow(): void
+    {
+        $this->assertSame(1, preg_match('~variable "VERSION" \{\s*default = "([^"]+)"~', self::read('docker-bake.hcl'), $v), 'VERSION in docker-bake.hcl');
+        $this->assertMatchesRegularExpression('~^20\d\d\.([1-9]|1[0-2])\.[1-9]\d*$~D', $v[1], 'VERSION is YYYY.M.N (docs/RELEASING.md, "Version numbers")');
+        $this->assertSame(1, preg_match("~^    tags: \['([^']+)'\]~m", self::read('.github/workflows/release.yml'), $t), 'the tag filter in release.yml');
+        // In a GitHub filter, "." is literal, and "[0-9]" and "+" mean what they mean in a regular expression.
+        $this->assertMatchesRegularExpression('~^' . str_replace('.', '\.', $t[1]) . '$~D', $v[1], 'release.yml must start for the tag of VERSION');
+    }
+
     /** docs/INVESTIGATION.md records the repository before hardening; its hash is pinned so that nobody edits it to match the current state. */
     public function testInvestigationRecordIsFrozen(): void
     {

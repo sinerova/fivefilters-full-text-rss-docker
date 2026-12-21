@@ -6,7 +6,21 @@ This is a modified version of Full-Text RSS 3.8. Since 2026-11-19 it has been ch
 maintained at https://github.com/sinerova/fivefilters-full-text-rss-docker, which is not
 affiliated with FiveFilters.org. The entries above "3.8.2 (unreleased)" are those changes,
 dated by release; the version string in the code stays 3.8. The entries from
-"3.8.2 (unreleased)" down are FiveFilters' own changelog.
+"3.8.2 (unreleased)" down are FiveFilters' own changelog. Since 2026-12-21 releases are named
+after the year, the month and the number of the release in that month.
+
+2026.12.1 (2026-12-21)
+ - Versions: releases are named YYYY.M.N from now on. Earlier image tags stay available under their own names
+ - Character sets: pages that do not name their character set, or name one that cannot be converted, are no longer garbled or lost. The header, the XML declaration and each <meta> are tried in turn, then UTF-8, then windows-1252
+ - International URLs: hosts and paths with characters outside ASCII are converted as a browser does, instead of having those characters deleted (which could request another site). They also work in allowed_hosts, allowed_urls and blocked_urls. The SSRF guard checks the converted URL
+ - Fetching: a request refused with an error status is repeated once with the browser user agent. If no article page could be fetched, the result is cached for 5 minutes instead of cache_time, and Cache-Control and Expires say how long an entry is still kept
+ - API keys: the redirect that hides the key is relative, so it works behind a reverse proxy and on any port; key_redirect=0 works; cached feeds are kept per key, so a self link never names another key holder's index
+ - Extraction: titles and excerpts are no longer cut at a "<" that starts no tag; site rules that give an empty string are skipped; fingerprint and global rules no longer leak from one page to the next pages of the same host
+ - Markup: lazy images without src get their image; src and poster of video, audio, source and track are made absolute; links=remove also removes a link around the whole article; thousands of consecutive <br> no longer lose the page
+ - Configuration: favour_effective_url=true and favour_feed_titles=true are followed; extract.php works with xss_filter=false; 'direct'=>array() in proxy_servers no longer logs a warning
+ - Cache: a cached result is served without a DNS lookup, so also while DNS fails, and a new one takes one lookup instead of two
+ - Removed: the apc and smart_cache options and their code (APCu is not in the image; custom configs that still set them keep working), admin/update.php (it was never served, and site rules are pinned at build time), and about 330 lines without a caller
+ - Build and tests: updated the php:8.6-fpm base image (PHP 8.6.1), the Composer image, sebastian/diff and staabm/side-effects-detector; suite at 458 PHPUnit tests and 86 container smoke checks
 
 3.8.7.1-hardened (2026-12-16)
  - Security: upgraded the Debian shadow runtime packages (login.defs, passwd) to 1:4.17.5-0+deb13u1 (CVE-2026-150246)

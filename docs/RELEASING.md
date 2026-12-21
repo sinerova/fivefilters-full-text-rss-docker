@@ -2,6 +2,12 @@
 
 For maintainers. Read this when you change the base image, the site rules or the Dockerfile, or publish a tag. `tests/unit/RepoConventionsTest.php` checks the structural rules below; the rest needs judgment.
 
+## Version numbers
+
+A release is named `YYYY.M.N`: the year, the month without a leading zero, and the number of the release in that month, starting at 1. For example, `2026.12.1` is followed by `2026.12.2`, and the first release of January 2027 is `2027.1.1`. The tag, the image tag and the changelog entry all use this name. `RepoConventionsTest` checks the format.
+
+Releases before `2026.12.1` were named after the upstream version (`3.8.7.1-hardened`). Keep those tags: people pull images by them, and each needs its `-source` image (see "Source code" below).
+
 ## Update
 
 1. Base image: pick a new `php:8.6-fpm` build, look up its digest (`docker buildx imagetools inspect php:8.6-fpm`), and update `PHP_IMAGE` in the `Dockerfile`. The `php-build` stage compiles PHP from that image's source archive with that image's configure command, less a few options (see below). It stops if the base image no longer passes one of them, or if Debian's cross compiler is no longer the GCC version of the base image; review the stage then.
