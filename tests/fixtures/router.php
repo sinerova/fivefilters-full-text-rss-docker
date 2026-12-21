@@ -37,6 +37,15 @@ switch ($path) {
         readfile(__DIR__ . '/features.html');
         return true;
 
+    case '/charset.html':
+        // For CharsetTest.php. Without default_charset, PHP adds no charset to the Content-Type header.
+        ini_set('default_charset', '');
+        header('Content-Type: ' . $_GET['type']);
+        echo "<!DOCTYPE html><html lang=\"en\"><head>{$_GET['head']}<title>Charset</title></head><body><article><p>{$_GET['content']}</p>"
+            . str_repeat('<p>An ordinary paragraph of the article, with several commas, enough words, and full sentences, so that it is extracted.</p>', 3)
+            . '</article></body></html>';
+        return true;
+
     case '/feed.xml':
         header('Content-Type: application/rss+xml; charset=utf-8');
         readfile(__DIR__ . '/feed.xml');
