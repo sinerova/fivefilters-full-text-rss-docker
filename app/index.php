@@ -189,8 +189,8 @@ if (!defined('_FF_FTR_INDEX')) {
 	<p><?php if (!file_exists('custom_config.php')) { ?>To change the configuration, save a copy of <tt>config.php</tt> as <tt>custom_config.php</tt> and make any changes you like to it.<?php } else { ?>To change the configuration, edit <tt>custom_config.php</tt> and make any changes you like.<?php } ?></p>
 
 	<h3>Manage and update site config files</h3>
-	<p>For best results, we suggest you update the site config files bundled with Full-Text RSS.</p>
-	<p>The easiest way to update these is via the <a href="admin/">admin area</a>. (For advanced users, you'll also be able to edit and test the extraction rules contained in the site config files from the admin area.)</p>
+	<p>The site config files bundled with Full-Text RSS are part of the Docker image. To update them, use a newer image.</p>
+	<p>Advanced users can edit and test the extraction rules contained in the site config files in the <a href="admin/">admin area</a>.</p>
 
 	<h3>Customise this page</h3>
 	<p>If everything works fine, feel free to modify this page by following the steps below:</p>
