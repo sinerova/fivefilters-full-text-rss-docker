@@ -15,12 +15,6 @@
 
 class HumbleHttpAgentDummy
 {
-	public $debug = false;
-	public $debugVerbose = false;
-	public $rewriteHashbangFragment = true;
-	public $maxRedirects = 5;
-	public $userAgentMap = array();
-	public $rewriteUrls = array();
 	public $userAgentDefault;
 	public $siteConfigBuilder = null;
 	public $referer;
@@ -33,56 +27,6 @@ class HumbleHttpAgentDummy
 		if (isset($headers)) $this->headers = $headers;
 	}
 	
-	public function rewriteHashbangFragment($url) {
-		return $url;
-	}
-	
-	public function getRedirectURLfromHTML($url, $html) {
-		return false;
-	}
-	
-	public function getMetaRefreshURL($url, $html) {
-		return false;
-	}	
-	
-	public function getUglyURL($url, $html) {
-		return false;
-	}
-	
-	public function removeFragment($url) {
-		return $url;
-	}
-	
-	public function rewriteUrls($url) {
-		return $url;
-	}
-	
-	public function enableDebug($bool=true) {
-		return;
-	}
-	
-	public function minimiseMemoryUse($bool = true) {
-		return;
-	}
-	
-	public function setMaxParallelRequests($max) {
-		return;
-	}
-	
-	public function validateUrl($url) {
-		$url = filter_var($url, FILTER_SANITIZE_URL);
-		$test = filter_var($url, FILTER_VALIDATE_URL);
-		// deal with bug http://bugs.php.net/51192 (present in PHP 5.2.13 and PHP 5.3.2)
-		if ($test === false) {
-			$test = filter_var(strtr($url, '-', '_'), FILTER_VALIDATE_URL);
-		}
-		if ($test !== false && $test !== null && preg_match('!^https?://!', $url)) {
-			return $url;
-		} else {
-			return false;
-		}
-	}
-	
 	public function isDeadlineExceeded() {
 		return false;
 	}
@@ -92,10 +36,6 @@ class HumbleHttpAgentDummy
 	}
 
 	// fetch all URLs without following redirects
-	public function fetchAllOnce(array $urls, $isRedirect=false) {
-		return;
-	}
-	
 	public function get($url, $remove=false, $gzdecode=true) {
 		return array(
 			'body' => $this->body,
@@ -103,9 +43,5 @@ class HumbleHttpAgentDummy
 			'status_code' => 200,
 			'effective_url' => $url
 		);
-	}
-	
-	public function parallelSupport() {
-		return false;
 	}
 }

@@ -36,7 +36,6 @@ class FeedWriter
     private $self = null;
     private $alternate = null;
     private $related = null;
-    private $hubs = array();
 
     public function __construct($format = RSS2)
     {
@@ -96,11 +95,6 @@ class FeedWriter
     public function setRelated($url, $title)
     {
         $this->related = array('url' => $url, 'title' => $title);
-    }
-
-    public function addHub($hub)
-    {
-        $this->hubs[] = $hub;
     }
 
     public function createNewItem()
@@ -201,12 +195,6 @@ class FeedWriter
                 $attrs['title'] = $this->related['title'];
             }
             $feed->setChannelElement('atom:link', '', $attrs, true);
-        }
-        foreach ($this->hubs as $hub) {
-            $safeHub = self::sanitizeHttpUrl($hub);
-            if ($safeHub !== '') {
-                $feed->setAtomLink($safeHub, 'hub');
-            }
         }
         foreach ($this->items as $item) {
             $feed->addItem($item->buildRss($feed));

@@ -904,10 +904,6 @@ class ContentExtractor
 		return $this->date;
 	}
 	
-	public function getSiteConfig() {
-		return $this->config;
-	}
-	
 	public function getNextPageUrl() {
 		return $this->nextPageUrl;
 	}

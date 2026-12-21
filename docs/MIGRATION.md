@@ -13,7 +13,7 @@ This image is a maintained fork of the discontinued `heussd/fivefilters-full-tex
   - Legacy HTTP transports (pecl_http request pool, `file_get_contents`) are removed. Only cURL multi is used, with address pinning.
   - The cache key format changed, so old cache entries are not reused. The cache is disposable.
   - Admin logout is now a POST form, and login requires a CSRF token.
-  - The default HTML parser is now `html5php` (upstream did the same in 3.9.5), which is now PHP's own HTML5 parser (`Dom\HTMLDocument`). Output can differ slightly from the libxml parser on malformed pages. HTML Tidy is no longer used: `tidy:` lines in site rules are read and ignored. To go back, set `default_parser` to `libxml` (or `ftr_default_parser: libxml`); a site rule's `parser:` line and `&parser=` still take precedence.
+  - The default HTML parser is now `html5php` (upstream did the same in 3.9.5), which is now PHP's own HTML5 parser (`Dom\HTMLDocument`). Output can differ slightly from the libxml parser on malformed pages. HTML Tidy is no longer used: `tidy:` lines in site rules are ignored. To go back, set `default_parser` to `libxml` (or `ftr_default_parser: libxml`); a site rule's `parser:` line and `&parser=` still take precedence.
   - `srcset` is kept and rewritten to absolute URLs (it used to be removed when it held only relative URLs), so items carry slightly more markup.
   - `&images=0` now removes images. Before, it did nothing.
   - Cache entries from earlier builds are not reused (the cache key version changed again, and then the cache file format).
