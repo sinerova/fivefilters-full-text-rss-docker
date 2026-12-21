@@ -887,6 +887,61 @@ PHP);
         $this->assertStringContainsString('href="' . $base . '/go?next=http://other.example/x"', $html);
     }
 
+    /** @return array<string, array{string, array<string, string>, string, string}> option value, parameters, expected link and title */
+    public static function favourOptions(): array
+    {
+        $ask = ['use_effective_url' => '1', 'use_extracted_title' => '1'];
+        return [
+            'true, whatever the request asks' => ['true', $ask, '/article.html', 'Feed title'],
+            'true' => ['true', [], '/article.html', 'Feed title'],
+            'false, whatever the request asks' => ['false', ['use_extracted_title' => '0'] + $ask, '/redirect-ok', 'Fixture Article ü'],
+            'user, asked' => ['user', $ask, '/article.html', 'Fixture Article ü'],
+            'user, not asked' => ['user', [], '/redirect-ok', 'Feed title'],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('favourOptions')]
+    public function testFavourOptionsFollowTheConfig(string $value, array $params, string $link, string $title): void
+    {
+        $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;
+        $env = array('ftr_favour_effective_url' => $value, 'ftr_favour_feed_titles' => $value);
+        $item = simplexml_load_string(self::render($base . '/redirect-feed.xml', $params, array(), $env))->channel->item;
+        $this->assertSame($base . $link, (string)$item->link);
+        $this->assertSame($title, (string)$item->title);
+    }
+
+    public function testExtractPhpWorksWithTheXssFilterOff(): void
+    {
+        $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html';
+        $off = array('ftr_xss_filter' => 'false');
+        $this->assertStringContainsString('onclick', self::render($url, array(), array(), $off, 'extract.php'));
+        // a client that asks for the filter must not get unfiltered HTML
+        $this->assertSame('XSS filtering is disabled in config', self::render($url, array('xss' => '1'), array(), $off, 'extract.php'));
+        // xss_filter=user: both endpoints, without the parameter, with a value and with a value that is not a string
+        $user = array('ftr_xss_filter' => 'user');
+        foreach (array('1', '', array('0')) as $xss) {
+            $this->assertStringNotContainsString('onclick', self::render($url, array('xss' => $xss), array(), $user, 'extract.php'));
+            $this->assertStringNotContainsString('onclick', self::render($url, array('xss' => $xss), array(), $user));
+        }
+        $this->assertStringContainsString('onclick', self::render($url, array(), array(), $user));
+    }
+
+    /** config.php documents 'direct'=>array(); the string 'direct' works too. */
+    public function testDirectConnectionInTheListOfProxies(): void
+    {
+        $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html';
+        $config = self::$staged . '/custom_config.php';
+        $shipped = (string)file_get_contents($config);
+        try {
+            foreach (array('array()', "'direct'") as $i => $direct) {
+                file_put_contents($config, $shipped . "\n\$options->proxy_servers = array('direct' => $direct); \$options->proxy = 'direct';\n");
+                $this->assertStringContainsString('First paragraph', self::render("$url?proxy=$i"), $direct);
+            }
+        } finally {
+            file_put_contents($config, $shipped);
+        }
+    }
+
     public function testExtractPhpHonorsExplicitXssZeroWhenConfiguredAsUser(): void
     {
         $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html';
