@@ -16,6 +16,9 @@
  * @license   BSD http://www.opensource.org/licenses/bsd-license.php
  * @version   Release: 1.0.0
  * @link      http://pear.php.net/package/Text_LanguageDetect/
+ *
+ * Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
+ * 2026-12-24: declare $_trigram under the name the code uses.
  */
 class Text_LanguageDetect_Parser extends Text_LanguageDetect
 {
@@ -31,7 +34,7 @@ class Text_LanguageDetect_Parser extends Text_LanguageDetect
      *
      * @var string
      */
-    protected $_trigrams = array();
+    protected $_trigram = array();
 
     /**
      * Stores the trigram ranks of the sample

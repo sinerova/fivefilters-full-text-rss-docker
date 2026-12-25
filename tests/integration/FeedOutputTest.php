@@ -817,6 +817,16 @@ PHP);
         $this->assertArrayNotHasKey('dc_language', $items[1]);
     }
 
+    /** lang=1 takes the language the page declares; lang=3 guesses it from the article's text. */
+    public function testLanguageIsGuessedFromTheTextOnlyWhenAsked(): void
+    {
+        $page = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/mislabelled-french.html';
+        foreach (array('1' => 'en', '2' => 'en', '3' => 'fr') as $lang => $expected) {
+            $json = json_decode(self::render($page, array('format' => 'json', 'lang' => (string)$lang)), true);
+            $this->assertSame($expected, $json['rss']['channel']['item']['dc_language'] ?? null, "lang=$lang");
+        }
+    }
+
     public function testArrayQueryParametersDoNotCrashWithTypeError(): void
     {
         $out = trim(self::render('', array('url' => array('http://example.com'))));

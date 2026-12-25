@@ -228,6 +228,12 @@ switch ($path) {
         echo '%PDF-1.4 fixture';
         return true;
 
+    case '/mislabelled-french.html': // says it is English
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="en"><head><title>La gare</title></head><body><article>'
+            . str_repeat('<p>Le train est arrivé à la gare avec une heure de retard, et les voyageurs attendaient sur le quai depuis le matin. Ils ont ensuite pris un autre train pour rentrer chez eux avant la nuit.</p>', 3)
+            . '</article></body></html>';
+        return true;
     case '/gzip-ok.html':
         header('Content-Type: text/html; charset=utf-8');
         header('Content-Encoding: gzip');
