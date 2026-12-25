@@ -24,7 +24,7 @@ fi
 echo "Using container CLI: $CTR"
 
 cleanup() {
-  "$CTR" rm -f "$NAME" "$NAME-admin" "$NAME-kill" >/dev/null 2>&1
+  "$CTR" rm -f "$NAME" "$NAME-admin" "$NAME-kill" "$NAME-command" >/dev/null 2>&1
   "$CTR" volume rm "$NAME-cache" "$NAME-custom" >/dev/null 2>&1
 }
 trap cleanup EXIT
@@ -179,6 +179,11 @@ check "admin login works with FTR_ADMIN_PASSWORD" '[ "$(admin_login smoke-test-p
 check "a wrong admin password is refused" '[ "$(admin_login wrong-password)" = "200  302" ]'
 # Without ftr_allowed_hosts this address gets the SSRF guard's 400 (above); with it, the allowed_hosts check's 403.
 check "ftr_allowed_hosts reaches PHP-FPM (other hosts are refused)" '[ "$("$CTR" exec "$NAME-admin" curl -s -o /dev/null -w %{http_code} "http://127.0.0.1:8080/makefulltextfeed.php?url=http://10.0.0.5/")" = 403 ]'
+
+# A command is refused at once; the servers would otherwise start and "run IMAGE php -v" would never return.
+timeout 20 "$CTR" run --rm --name "$NAME-command" "$IMG" php -v >/dev/null 2>&1
+refused=$?
+check "a command is refused (exit 64), not ignored" '[ "$refused" = 64 ]'
 
 # Process supervision: the container stops when PHP-FPM dies, and stops cleanly and quickly on SIGTERM.
 healthy "$NAME-kill"
