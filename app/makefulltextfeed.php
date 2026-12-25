@@ -1058,17 +1058,19 @@ foreach ($items as $key => $item) {
 				if ($content_block->localName === 'a') $content_inner = true; // the whole article is one link
 			}
 			unset($_n, $_p, $_a);
-			// get text sample for language detection
-			$_og = $item_opengraph;
-			$text_sample = '';
-			if (isset($_og['og:title'])) {
-				$text_sample .= $_og['og:title'];
+			// get text sample for language detection (only l=2 and l=3 guess the language from it)
+			if ($detect_language == 2 || $detect_language == 3) {
+				$_og = $item_opengraph;
+				$text_sample = '';
+				if (isset($_og['og:title'])) {
+					$text_sample .= $_og['og:title'];
+				}
+				if (isset($_og['og:description'])) {
+					$text_sample .= ' '.$_og['og:description'];
+				}
+				$text_sample .= mb_substr($content_block->textContent, 0, 3000);
+				unset($_og);
 			}
-			if (isset($_og['og:description'])) {
-				$text_sample .= ' '.$_og['og:description'];
-			}
-			$text_sample .= mb_substr($content_block->textContent, 0, 3000);
-			unset($_og);
 			// the output is serialized from $content_block below, between these messages
 			$html = null;
 			$prepend = make_substitutions($options->message_to_prepend);
