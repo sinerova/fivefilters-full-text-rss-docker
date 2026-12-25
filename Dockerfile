@@ -48,7 +48,7 @@ RUN set -eux; \
 # GNU Readline (GPL-3; up to PHP 8.5 a licence conflict, as the PHP License is not compatible with the GPL), and
 # has no mbstring, which the application needs. So compile PHP again from the base image's own source archive
 # with the base image's own configure command, less ZTS, readline (no line editing at all: nothing in the image
-# uses the interactive shell), mysqlnd, PDO, SQLite, fileinfo and phar, plus mbstring. Only the compiled
+# uses the interactive shell), mysqlnd, PDO, SQLite, fileinfo, phar and OPcache's JIT, plus mbstring. Only the compiled
 # files are taken from this stage.
 #
 # Compiled on the build platform, never under emulation, which is more than ten times slower. For another
@@ -100,7 +100,7 @@ RUN set -eux; \
     done; \
     case "$cmd" in *"'--enable-mbstring'"*|*"'--with-tidy"*|*"'--with-libedit'"*) echo "The base image now builds mbstring, tidy or libedit: review this stage." >&2; exit 1 ;; esac; \
     cmd="$(printf '%s' "$cmd" | sed "s#'PHP_BUILD_PROVIDER=[^']*'#'PHP_BUILD_PROVIDER=https://github.com/sinerova/fivefilters-full-text-rss-docker'#")"; \
-    cmd="$cmd '--without-readline' '--enable-mbstring' '--disable-mysqlnd' '--disable-pdo' '--without-pdo-sqlite' '--without-sqlite3' '--disable-fileinfo' '--disable-phar'"; \
+    cmd="$cmd '--without-readline' '--enable-mbstring' '--disable-mysqlnd' '--disable-pdo' '--without-pdo-sqlite' '--without-sqlite3' '--disable-fileinfo' '--disable-phar' '--disable-opcache-jit'"; \
     # NTS: the extension directory of the base image (ZTS) with "-non-zts-" for "-zts-".\
     ext_dir="$(sed 's#/no-debug-zts-#/no-debug-non-zts-#' /target/extension-dir)"; \
     test "$ext_dir" != "$(cat /target/extension-dir)"; \
@@ -111,9 +111,9 @@ RUN set -eux; \
     # architecture's headers: point it at the target's)\
     if [ ! -d /usr/include/curl ]; then ln -sfnT "/usr/include/$multiarch/curl" /usr/local/include/curl; fi; \
     eval "$cmd"; \
-    # The same build as "make": the Zend VM and the JIT, the largest files, first, so that the build does not\
-    # wait for them at the end.\
-    make -j "$(nproc)" Zend/zend_execute.lo ext/opcache/jit/zend_jit.lo all; \
+    # The same build as "make": the Zend VM, the largest file, first, so that the build does not wait for it at\
+    # the end.\
+    make -j "$(nproc)" Zend/zend_execute.lo all; \
     mkdir -p /out/usr/local/bin /out/usr/local/sbin "/out$ext_dir" /meta; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
     install -m 0755 sapi/fpm/php-fpm /out/usr/local/sbin/; \
