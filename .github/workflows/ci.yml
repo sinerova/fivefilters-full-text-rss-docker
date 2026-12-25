@@ -95,10 +95,9 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: ftr:ci-source
-          cache-from: |
-            type=gha,scope=image
-            type=gha,scope=sources
-          cache-to: type=gha,mode=max,scope=sources
+          # Not cached: uploading its 775 MB took longer than downloading the sources again, and filled the
+          # repository's 10 GB of cache.
+          cache-from: type=gha,scope=image
 
       - name: Check the source image
         if: steps.changes.outputs.build == 'true'
