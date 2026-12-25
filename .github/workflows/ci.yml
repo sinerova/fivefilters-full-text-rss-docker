@@ -74,13 +74,15 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
 
+      # Only the files that decide what is in the source image. CI does not read docker-bake.hcl, and the other files
+      # in docker/ are configuration that the image copies by name, so a new one also changes the Dockerfile.
       - name: Did the build change?
         id: changes
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null \
-            || git diff --name-only "$BASE" "$GITHUB_SHA" | grep -qE '^(Dockerfile$|docker-bake\.hcl$|docker/)'; then
+            || git diff --name-only "$BASE" "$GITHUB_SHA" | grep -qE '^(Dockerfile|docker/(collect-sources\.sh|sources-README\.txt|SOURCE-CODE\.txt))$'; then
             echo "build=true" >> "$GITHUB_OUTPUT"
           else
             echo "build=false" >> "$GITHUB_OUTPUT"
