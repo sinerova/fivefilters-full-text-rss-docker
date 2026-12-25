@@ -478,8 +478,7 @@ class HumbleHttpAgent
 					// check for <meta http-equiv="refresh"> and <meta name='fragment' content='!'/>
 					$html = (string)$this->requests[$orig]['body'];
 					if ($html !== '' && self::isGzipped($this->requests[$orig]['headers'])) {
-						$decoded = $this->gunzip($html);
-						$html = ($decoded === false) ? '' : $decoded;
+						$html = self::gunzipStart($html, 150000); // get() decodes the whole body
 					}
 					if ($html !== '') {
 						$redirectURL = $this->getRedirectURLfromHTML($this->requests[$orig]['effective_url'], substr($html, 0, 150000));
@@ -569,6 +568,18 @@ class HumbleHttpAgent
 	private function gunzip($body) {
 		$decoded = @gzdecode($body, $this->maxResponseBytes);
 		return ($decoded === false || strlen($decoded) > $this->maxResponseBytes) ? false : $decoded;
+	}
+
+	/** At least the first $length bytes of the decoded body (less if it is shorter), or '' if it is not gzip. */
+	private static function gunzipStart($body, $length) {
+		$context = inflate_init(ZLIB_ENCODING_GZIP);
+		$decoded = '';
+		for ($i = 0, $n = strlen($body); $i < $n && strlen($decoded) < $length; $i += 8192) {
+			$part = @inflate_add($context, substr($body, $i, 8192));
+			if ($part === false) return '';
+			$decoded .= $part;
+		}
+		return $decoded;
 	}
 
 	private function headerOnlyType($headers) {
