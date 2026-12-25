@@ -91,18 +91,12 @@ jobs:
             echo "build=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # From the image built above, which is the default (SOURCES_FOR=runtime-os) plus this repository's files. A
+      # second build of the default often compiled PHP again: BuildKit does not always reuse the first one's result. The
+      # default builder is Docker's own, which sees the images of this machine; the one of setup-buildx does not.
       - name: Build the source image
         if: steps.changes.outputs.build == 'true'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: sources
-          platforms: linux/amd64
-          load: true
-          tags: ftr:ci-source
-          # Not cached: uploading its 775 MB took longer than downloading the sources again, and filled the
-          # repository's 10 GB of cache.
-          cache-from: type=gha,scope=image
+        run: docker buildx build --builder default --build-arg SOURCES_FOR=ftr:ci --target sources -t ftr:ci-source .
 
       - name: Check the source image
         if: steps.changes.outputs.build == 'true'
