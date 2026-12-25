@@ -35,6 +35,9 @@ start() {
   "$CTR" run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges "$@" "$IMG" >/dev/null
 }
 start "$NAME" -v "$NAME-cache:/var/www/html/cache" -v "$NAME-custom:/var/www/html/site_config/custom"
+# The containers of the last sections start now too, so that the test waits once for the health checks, not three times.
+start "$NAME-admin" -e FTR_ADMIN_PASSWORD=smoke-test-password -e ftr_allowed_hosts=example.org
+start "$NAME-kill"
 
 # Podman ignores HEALTHCHECK in OCI-format images, so fall back to the same probe the image uses.
 health() {
@@ -160,7 +163,6 @@ check "no filesystem changes outside intended paths" '[ -z "$changed" ]'
 [ -n "$changed" ] && echo "$changed"
 
 # Environment: FTR_ADMIN_PASSWORD and ftr_* options reach PHP-FPM (clear_env = no), and the admin login works.
-start "$NAME-admin" -e FTR_ADMIN_PASSWORD=smoke-test-password -e ftr_allowed_hosts=example.org
 healthy "$NAME-admin"
 probe=$(fpm_probe "$NAME-admin")
 check "PHP-FPM workers get FTR_ADMIN_PASSWORD and ftr_* variables" 'echo "$probe" | grep -q "\"password\":\"smoke-test-password\"" && echo "$probe" | grep -q "\"hosts\":\"example.org\""'
@@ -179,7 +181,6 @@ check "a wrong admin password is refused" '[ "$(admin_login wrong-password)" = "
 check "ftr_allowed_hosts reaches PHP-FPM (other hosts are refused)" '[ "$("$CTR" exec "$NAME-admin" curl -s -o /dev/null -w %{http_code} "http://127.0.0.1:8080/makefulltextfeed.php?url=http://10.0.0.5/")" = 403 ]'
 
 # Process supervision: the container stops when PHP-FPM dies, and stops cleanly and quickly on SIGTERM.
-start "$NAME-kill"
 healthy "$NAME-kill"
 # The master is the php-fpm process started by the entrypoint (PID 1); its title is not visible under emulation.
 "$CTR" exec "$NAME-kill" sh -c 'for p in /proc/[0-9]*; do grep -q php-fpm $p/cmdline 2>/dev/null && grep -q "^PPid:[[:space:]]*1$" $p/status && kill -KILL ${p#/proc/}; done' >/dev/null 2>&1
