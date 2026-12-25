@@ -21,6 +21,8 @@ Releases before `2026.12.1` were named after the upstream version (`3.8.7.1-hard
    - attests their build provenance;
    - tags the same digests `<tag>-source` and `latest-source`, then `<tag>` and `latest`.
 
+   The compiled PHP (the `php-build` stage only) is kept between releases in the registry cache `<image>:buildcache`, which only this workflow writes. To compile it again, delete that tag before pushing the release tag. Everything after it, including Debian's security updates in `runtime-os`, is built for each release.
+
    Nothing is built again after the checks, and if a step fails, no release tag is set. The workflow stops if the tag is not `VERSION`. The staging tags name the same digests as the release tags, so keep them.
 
 To publish by hand instead, run the same checks, then push both images in one run (`VERSION=<tag> docker buildx bake --push`) from a clone of the GitHub repository (see "Source code" below). `docker buildx bake` (without `--push`) builds the release targets locally: `all` is the image for `linux/amd64` and `linux/arm64`, and `sources` is its `<tag>-source` image, built from the same stages. `linux/arm/v7` is not built. `PHP_IMAGE` and `SITE_CONFIG_COMMIT` can be overridden with `--build-arg`, and `IMAGE_SOURCE` sets the OCI source label.

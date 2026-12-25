@@ -59,12 +59,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Compiling PHP is most of the build, and its result changes only with PHP_IMAGE or the php-build stage. So keep
+      # that stage, and no other, in a registry cache that only this workflow writes. runtime-os, which installs
+      # Debian's security updates, is built again for every release.
+      - name: Compile PHP, or take it from the cache of an earlier release
+        env:
+          CACHE: type=registry,ref=${{ steps.bake.outputs.image }}:buildcache
+        run: |
+          docker buildx build --target php-build --platform linux/amd64,linux/arm64 --output type=cacheonly \
+            --cache-from "$CACHE" --cache-to "$CACHE,mode=max,ignore-error=true" .
+
       - name: Build both images and push them to the staging tags
         id: build
         env:
           IMAGE: ${{ steps.bake.outputs.image }}
         run: |
           docker buildx bake --push --metadata-file "$RUNNER_TEMP/bake.json" \
+            --set "*.cache-from=type=registry,ref=$IMAGE:buildcache" \
             --set "all.tags=$IMAGE:sha-$GITHUB_SHA" --set "sources.tags=$IMAGE:sha-$GITHUB_SHA-source" all sources
           image=$(jq -r '.all["containerimage.digest"]' "$RUNNER_TEMP/bake.json")
           source=$(jq -r '.sources["containerimage.digest"]' "$RUNNER_TEMP/bake.json")
