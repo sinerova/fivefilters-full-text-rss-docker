@@ -45,13 +45,16 @@ jobs:
           cache-to: type=gha,mode=max,scope=image
 
       - name: Cache the test suite's Composer packages
+        id: composer
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/vendor
           key: composer-${{ hashFiles('tests/composer.lock') }}
 
-      # The image's PHP has no phar, so Composer runs in its own image, for the image's PHP version.
+      # The image's PHP has no phar, so Composer runs in its own image, for the image's PHP version. The cache key
+      # is the lock file's hash, so an exact hit already has every package.
       - name: Install the test suite's Composer packages
+        if: steps.composer.outputs.cache-hit != 'true'
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/tests:/app" -w /app \
             composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e \
