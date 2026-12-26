@@ -7,14 +7,20 @@ PHPUnit suite plus a container smoke test. Nothing connects to the internet: fee
 ```sh
 cd tests
 composer install
-php -S 127.0.0.1:8082 -t fixtures fixtures/router.php &
-vendor/bin/phpunit
+php parallel.php
+```
+
+`parallel.php` starts the fixture server and runs the suite in as many processes as there are processors (`FTR_TEST_JOBS=N` for another number). It fails if any test that PHPUnit lists did not run exactly once. PHPUnit options after it go to every process. To run a few tests, use PHPUnit itself, with a fixture server that can answer while another request waits:
+
+```sh
+PHP_CLI_SERVER_WORKERS=8 php -S 127.0.0.1:8082 -t fixtures fixtures/router.php &
+vendor/bin/phpunit --filter HttpFetchGuardTest
 ```
 
 Run it on the PHP version of the image, and with mbstring (PHPUnit and the application need it; the stock `php:8.6-cli` image has none). The built image has it, so run the suite there, from the repository root, after `composer install` (with `--ignore-platform-reqs` if composer runs on another PHP):
 
 ```sh
-docker run --rm --user root --entrypoint sh -v "$PWD:/repo" ftr:test -c 'cd /repo/tests; php -S 127.0.0.1:8082 -t fixtures fixtures/router.php >/dev/null 2>&1 & sleep 1; php vendor/bin/phpunit'
+docker run --rm --user root --entrypoint php -v "$PWD:/repo" ftr:test /repo/tests/parallel.php
 ```
 
 PHPUnit tests the `app/` of the repository, mounted at `/repo`, not the copy in the image. So a change to `app/` or `tests/` needs no build: use the published image (`ghcr.io/sinerova/fivefilters-full-text-rss:latest`) in place of `ftr:test`. Build the image when the `Dockerfile` or `docker/` changes, or for the smoke test. A build without a cache compiles PHP, which takes minutes. With `--build-arg PHP_CCACHE=1`, the next compile of the same PHP version takes seconds (`docs/RELEASING.md`, "Layer caching"), so use it for every local build.
@@ -23,7 +29,7 @@ With Podman, build once, in Docker's format: `podman build --format docker --bui
 
 - `unit/`: no network. Covers the SSRF guard, the html5 parser, SimplePie `file://` handling, the disk cache (`FileCacheTest.php`: entry format, expiry, damaged entries, permissions, cleanup of old formats) and the feed writer (`FeedWriterTest.php`: RSS 2.0 structure, escaping, repeated elements, JSON and `simplejson` shape), and the 3.9 parity code: `HostList`, `Srcset`, `JsonLd`, `HtmlToText`, meta refresh parsing and the shipped fingerprints.
 - **Repository conventions** (`unit/RepoConventionsTest.php`) are rules that tests enforce instead of prose: outbound HTTP only through `SafeHttpUrl`, every option has a default in `app/config.php` and a shipped value in `docker/custom_config.php`, files in `app/` are served on purpose or reach no location in `docker/nginx.conf`, libraries are listed in `docs/LIBRARIES.md`, top-level files are image inputs or in `.dockerignore`, Dockerfile layer caching (the slow stages copy or mount nothing from the build context), the source links and changelog agree with the build, and `docs/INVESTIGATION.md` is unchanged. Each rule has a second test with a seeded violation, so a rule that cannot fail is caught. In `integration/FeedOutputTest.php`, `testEveryRequestParameterIsClassified` and `testCachedResponseIsNeverServedForDifferentParameters` make a new request parameter either part of the cache id or explicitly exempt.
-- `integration/`: runs `makefulltextfeed.php` in a child PHP process against the fixtures. Covers RSS 2.0 and JSON/JSONP output, the XSS default, admin config, fetch limits, the SSRF guard on real transfers (`HttpFetchGuardTest.php`: redirects, including ones a browser resolves to another host, and the check of the connected address), and the 3.9 parity features end to end (`content=text`, `images=0`, srcset, JSON-LD, `allowed_hosts`, default parser). Tests that need the fixture server skip if it is not running.
+- `integration/`: runs `makefulltextfeed.php` in a child PHP process against the fixtures. Covers RSS 2.0 and JSON/JSONP output, the XSS default, admin config, fetch limits, the SSRF guard on real transfers (`HttpFetchGuardTest.php`: redirects, including ones a browser resolves to another host, and the check of the connected address), and the 3.9 parity features end to end (`content=text`, `images=0`, srcset, JSON-LD, `allowed_hosts`, default parser). Tests that need the fixture server skip if it is not running. A test class must also pass on its own and in any part, because `parallel.php` splits the classes here into groups.
 - **Gates for replacing the parser, extractor or sanitizer.** `integration/XssSanitizerCorpusTest.php` sends each vector in `fixtures/xss-vectors.php` (script, event handlers, encoded `javascript:` URLs, srcset, SVG and MathML, comments, raw-text elements, forms, `<base>`, `<meta>`, embedded content, DOM clobbering, mutation XSS) through the endpoint twice: as a feed description it falls back to, and inside an extracted article. It reads the output with PHP's HTML5 parser, as a feed reader's browser would, and fails on any element outside its allowlist (so anything active, SVG or MathML), comment, event handler, `style` or `ping` attribute, URL with a scheme other than http(s) (and mailto for links), or output that changes when parsed again. `integration/ParityFixturesTest.php` checks what is extracted from the `/parity/` pages in `fixtures/router.php`: character sets declared only in a `<meta>`, tables, lazy-loaded images, `<picture>`, footnotes, multipage articles and deep nesting. Both check the parsed result, not its serialization, so they hold for any implementation. New integration tests use the `EndpointHarness` trait.
 - **Diagnostics are failures.** The integration harness runs the endpoint with `error_reporting=E_ALL` and fails any test that logs a PHP warning, notice, deprecation or fatal error, and `phpunit.xml.dist` fails on deprecations. The shipped `php.ini` hides deprecations in production, so this is where they show up.
 - The harness empties the staged app's `cache/` before every test (the shipped config caches results), so tests do not see each other's output.

@@ -5,6 +5,8 @@ use PHPUnit\Framework\TestCase;
 require_once FTR_APP_DIR . '/libraries/content-extractor/SiteConfig.php';
 require_once FTR_APP_DIR . '/libraries/content-extractor/ContentExtractor.php';
 require_once FTR_APP_DIR . '/libraries/readability/Readability.php';
+require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
+require_once FTR_APP_DIR . '/libraries/JsonLd.php';
 
 /**
  * Regression tests for SiteConfig caching and ContentExtractor edge cases.
