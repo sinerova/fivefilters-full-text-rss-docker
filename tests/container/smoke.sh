@@ -50,15 +50,31 @@ health() {
   fi
 }
 healthy() {
-  for _ in $(seq 1 30); do
+  for _ in $(seq 1 240); do
     [ "$(health "$1")" = healthy ] && return 0
-    sleep 2
+    sleep 0.25
   done
   return 1
 }
 check "container is healthy" 'healthy "$NAME"'
 
-ex() { "$CTR" exec "$NAME" sh -c "$1"; }
+# ex COMMAND: runs it with sh -c in the container, with its output and exit status. All commands go through one
+# "exec" that stays open, because starting an exec takes much longer than most of the commands. Each command is sent
+# as a line of base64; its output ends with a line of the marker and the status.
+MARK="ftr-smoke-end-$$-$RANDOM"
+coproc SESSION { "$CTR" exec -i "$NAME" sh -c 'while read -r c; do sh -c "$(echo "$c" | base64 -d)" </dev/null; printf "\n%s %s\n" "$0" "$?"; done' "$MARK"; }
+exec 7<&"${SESSION[0]}" 8>&"${SESSION[1]}" # unlike SESSION, open in subshells too
+trap 'echo "FAIL: the session in the container closed" >&2; exit 1' PIPE
+ex() {
+  local line out=
+  printf '%s\n' "$(printf '%s' "$1" | base64 | tr -d '\n')" >&8
+  # Read all of it before printing: a reader that stops early (grep -q) must not leave output for the next command.
+  while IFS= read -r line <&7; do
+    if [ "${line% *}" = "$MARK" ]; then printf '%s' "$out"; return "${line##* }"; fi
+    out+=$line$'\n'
+  done
+  return 125
+}
 # Status code of a GET request; the body is left in /tmp/body.
 http() { ex "curl -s -o /tmp/body -w '%{http_code}' \"$1\""; }
 # Response header lines of a GET request (extra curl options after the URL).
@@ -154,6 +170,8 @@ PHP
 }
 probe=$(fpm_probe "$NAME")
 check "PHP-FPM workers cannot start processes (disable_functions)" 'echo "$probe" | grep -q "\"disabled\":\"exec,shell_exec,system,passthru,proc_open,popen,pcntl_exec\"" && echo "$probe" | grep -q "\"exec\":false"'
+# A closed session never opens again, so this also covers the checks above that expect a command to fail.
+check "the session for the commands above stayed open" 'ex true'
 check "still healthy after requests" '[ "$(health "$NAME")" = healthy ]'
 
 # Write footprint: after serving requests, nothing outside the allowed paths changed.
