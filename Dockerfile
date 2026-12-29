@@ -10,7 +10,7 @@
 ARG PHP_IMAGE=php:8.6-fpm@sha256:cc26e15a96c62e9851b836c8f4ebf275092f6c0ae7205b0b768dbb281396b7e7
 ARG ALPINE_IMAGE=alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 ARG SITE_CONFIG_REPO=https://github.com/fivefilters/ftr-site-config.git
-ARG SITE_CONFIG_COMMIT=db9ad6e2d12fb060d45697c0ed590b61b7ff55ab
+ARG SITE_CONFIG_COMMIT=249f6c17d3f41c80b9827ef6967085bad2d09f25
 # The image whose source code the "sources" target collects. The default is the image this Dockerfile
 # builds, up to the files the final stage adds from this repository, which are not compiled binaries.
 # Set it to a published image (by digest) to make the source image for that image.
