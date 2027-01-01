@@ -402,6 +402,23 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertSame('own=1', self::cookiesAfterRedirect(array('site=2'), 'sub.example.com', $agent));
     }
 
+    public function testCookiesSurviveARequestWithCookiesOfTheSiteConfig(): void
+    {
+        $port = ':' . FTR_FIXTURE_PORT;
+        SafeHttpUrl::$testHostIpMap = array_fill_keys(array('sub.example.com' . $port, 'a.example.com' . $port), array('127.0.0.1'));
+        $agent = self::agent();
+        $agent->siteConfigBuilder = new class {
+            public function buildSiteConfig(string $url): object
+            {
+                return (object)array('http_header' => str_contains($url, '//a.') ? array('cookie' => 'own=1') : array(), 'find_string' => array());
+            }
+        };
+        $second = "http://a.example.com$port/set-cookies?" . http_build_query(array('c' => array('changed=2; Domain=.example.com', 'new=2; Domain=.example.com'), 'to' => "http://sub.example.com$port/show-cookies"));
+        $r = $agent->get("http://sub.example.com$port/set-cookies?" . http_build_query(array('c' => array('kept=1', 'changed=1; Domain=.example.com'), 'to' => $second)));
+        $this->assertSame(1, preg_match('/\[(.*)\]/', (string)$r['body'], $m));
+        $this->assertEqualsCanonicalizing(array('kept=1', 'changed=2', 'new=2'), explode('; ', $m[1]));
+    }
+
     /** Access the agent's per-URL request map for assertions. */
     private static function requestsOf(HumbleHttpAgent $agent): array
     {

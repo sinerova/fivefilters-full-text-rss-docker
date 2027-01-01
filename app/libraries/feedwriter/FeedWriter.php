@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /*
  * Feed output for Full-Text RSS.
  *
@@ -7,91 +9,110 @@
 
 require_once __DIR__ . '/FeedItem.php';
 
-define('RSS2', 1);
-define('JSON', 2);
-define('JSONP', 3);
+const RSS2 = 1;
+const JSON = 2;
+const JSONP = 3;
 
-class FeedWriter
+/** @phpstan-import-type Attributes from FeedItem */
+final class FeedWriter
 {
-    private $format;
-    private $simpleJson = false;
-    private $items = array();
-    private $title = 'RSS2 Feed';
-    private $description = null;
-    private $link = null;
-    private $ttl = null;
-    private $image = null;
-    private $xsl = null;
-    private $self = null;
-    private $alternate = null;
-    private $related = null;
+    private const string NAMESPACES = 'xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"'
+        . ' xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/"';
+    /** The fields of extract.php's JSON, in order, and the item's element for each (null: computed). */
+    private const array SIMPLE_JSON = [
+        'title' => 'title', 'excerpt' => null, 'date' => null, 'author' => 'dc_creator', 'language' => 'dc_language',
+        'url' => 'link', 'effective_url' => 'dc_identifier', 'domain' => null, 'word_count' => null,
+        'og_url' => 'og_url', 'og_title' => 'og_title', 'og_description' => 'og_description', 'og_image' => 'og_image', 'og_type' => 'og_type',
+        'twitter_card' => 'twitter_card', 'twitter_site' => 'twitter_site', 'twitter_creator' => 'twitter_creator',
+        'twitter_image' => 'twitter_image', 'twitter_title' => 'twitter_title', 'twitter_description' => 'twitter_description',
+        'content' => 'description',
+    ];
 
-    public function __construct($format = RSS2)
+    private bool $simpleJson = false;
+    /** @var list<FeedItem> */
+    private array $items = [];
+    private string $title = '';
+    private string $description = '';
+    private string $link = '';
+    private ?int $ttl = null;
+    /** @var array{title: string, link: string, url: string} */
+    private array $image = ['title' => '', 'link' => '', 'url' => ''];
+    private string $xsl = '';
+    /** @var array<string, array<string, string>> attributes of the atom:link elements, by rel */
+    private array $links = ['self' => [], 'alternate' => [], 'related' => []];
+
+    public function __construct(private int $format = RSS2)
+    {
+    }
+
+    public function setFormat(int $format): void
     {
         $this->format = $format;
     }
 
-    public function setFormat($format)
+    public function enableSimpleJson(): void
     {
-        $this->format = $format;
+        $this->simpleJson = true;
     }
 
-    public function enableSimpleJson($enable = true)
+    public function setTitle(string $title): void
     {
-        $this->simpleJson = $enable;
+        $this->title = $title;
     }
 
-    public function setTitle($title)
+    public function setDescription(string $description): void
     {
-        $this->title = (string)$title;
+        $this->description = $description;
     }
 
-    public function setDescription($description)
+    public function setLink(string $link): void
     {
-        $this->description = (string)$description;
+        $this->link = self::sanitizeHttpUrl($link);
     }
 
-    public function setLink($link)
+    public function setTtl(int $ttl): void
     {
-        $this->link = (string)$link;
+        $this->ttl = $ttl;
     }
 
-    public function setTtl($ttl)
+    public function setImage(string $title, string $link, string $url): void
     {
-        $this->ttl = (int)$ttl;
+        $this->image = ['title' => $title, 'link' => self::sanitizeHttpUrl($link), 'url' => self::sanitizeHttpUrl($url)];
     }
 
-    public function setImage($title, $link, $url)
-    {
-        $this->image = array('title' => (string)$title, 'link' => (string)$link, 'url' => (string)$url);
-    }
-
-    public function setXsl($xsl)
+    public function setXsl(string $xsl): void
     {
         $this->xsl = $xsl;
     }
 
-    public function setSelf($url)
+    public function setSelf(string $url): void
     {
-        $this->self = $url;
+        $this->setAtomLink('self', $url, ['type' => 'application/rss+xml']);
     }
 
-    public function setAlternate($url, $title)
+    public function setAlternate(string $url, string $title): void
     {
-        $this->alternate = array('url' => $url, 'title' => $title);
+        $this->setAtomLink('alternate', $url, $title === '' ? [] : ['title' => $title]);
     }
 
-    public function setRelated($url, $title)
+    public function setRelated(string $url, string $title): void
     {
-        $this->related = array('url' => $url, 'title' => $title);
+        $this->setAtomLink('related', $url, $title === '' ? [] : ['title' => $title]);
     }
 
-    public function createNewItem()
+    /** @param array<string, string> $attributes */
+    private function setAtomLink(string $rel, string $url, array $attributes): void
+    {
+        $href = self::sanitizeHttpUrl($url);
+        $this->links[$rel] = $href === '' ? [] : ['href' => $href, 'rel' => $rel] + $attributes;
+    }
+
+    public function createNewItem(): FeedItem
     {
         return new FeedItem();
     }
 
-    public function addItem($item)
+    public function addItem(FeedItem $item): void
     {
         $this->items[] = $item;
     }
@@ -99,156 +120,137 @@ class FeedWriter
     /**
      * Sends the headers and the feed body.
      */
-    public function generateFeed()
+    public function generateFeed(): void
     {
-        if ($this->format === JSON || $this->format === JSONP) {
-            header('Content-type: ' . ($this->format === JSON ? 'application/json' : 'application/javascript') . '; charset=UTF-8');
-            header('X-content-type-options: nosniff');
-            $doc = $this->jsonDocument();
-            echo json_encode($this->simpleJson ? $this->simpleDocument($doc) : $doc, JSON_INVALID_UTF8_SUBSTITUTE);
-            return;
-        }
-        header('Content-type: text/xml; charset=UTF-8');
+        $type = match ($this->format) {
+            JSON => 'application/json',
+            JSONP => 'application/javascript',
+            default => 'text/xml',
+        };
+        header("Content-type: $type; charset=UTF-8");
         // line prevents Chrome 20 prompting download
         // used by Google: https://news.google.com/news/feeds?ned=us&topic=b&output=rss
         header('X-content-type-options: nosniff');
-        echo $this->rssDocument();
+        echo $this->format === RSS2
+            ? $this->rssDocument()
+            : json_encode($this->simpleJson ? $this->simpleDocument() : $this->jsonDocument(), JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /**
      * Accept only http:// or https:// URLs without control characters.
      */
-    public static function sanitizeHttpUrl($url)
+    public static function sanitizeHttpUrl(mixed $url): string
     {
-        if (!is_string($url)) {
-            return '';
-        }
-        $url = trim($url, " \t\r\n\0\x0B");
-        if ($url === '' || preg_match('/[\x00-\x1f\x7f]/', $url)) {
-            return '';
-        }
-        if (!preg_match('/^https?:\/\/.+/i', $url)) {
-            return '';
-        }
-        return $url;
+        $url = is_string($url) ? trim($url, " \t\r\n\0\x0B") : '';
+        return preg_match('/^https?:\/\/[^\x00-\x1f\x7f]+$/iD', $url) === 1 ? $url : '';
     }
 
-    private const NAMESPACES = array(
-        'xmlns:atom' => 'http://www.w3.org/2005/Atom',
-        'xmlns:content' => 'http://purl.org/rss/1.0/modules/content/',
-        'xmlns:dc' => 'http://purl.org/dc/elements/1.1/',
-        'xmlns:media' => 'http://search.yahoo.com/mrss/',
-    );
-
-    /** An XML element. Characters that XML does not allow become "_". */
-    public static function node($name, $text, array $attributes = array())
+    /**
+     * An XML element.
+     *
+     * @param Attributes $attributes
+     */
+    public static function node(string $name, string|int|float|bool|null $text, array $attributes = []): string
     {
         $tag = $name;
-        foreach ($attributes as $key => $value) $tag .= " $key=\"" . self::escape($value) . '"';
-        return "<$tag>" . self::escape($text) . "</$name>\n";
+        foreach ($attributes as $key => $value) {
+            $tag .= " $key=\"" . self::escape((string)$value) . '"';
+        }
+        return "<$tag>" . self::escape((string)$text) . "</$name>\n";
     }
 
-    private static function escape($text)
+    /** Invalid UTF-8 becomes U+FFFD, and characters that XML does not allow "_". */
+    private static function escape(string $text): string
     {
-        $text = mb_scrub((string)$text, 'UTF-8');
-        return htmlspecialchars(preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]+/u', '_', $text));
+        $text = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return (string)preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]+/u', '_', $text);
     }
 
-    /** The channel's own elements, as in the JSON output. */
-    private function channel()
+    /**
+     * The channel's own elements, as in the JSON output.
+     *
+     * @return array<string, string|int|array<string, string>>
+     */
+    private function channel(): array
     {
-        $link = self::sanitizeHttpUrl($this->link) ?: self::sanitizeHttpUrl($this->alternate['url'] ?? null) ?: 'http://localhost/';
-        $title = $this->title !== '' ? $this->title : 'RSS2 Feed';
-        $channel = array('title' => $title, 'link' => $link, 'description' => (string)$this->description !== '' ? $this->description : $title);
-        if ($this->ttl !== null) $channel['ttl'] = $this->ttl;
-        $image = self::sanitizeHttpUrl($this->image['url'] ?? null);
-        if ($image !== '') {
-            $channel['image'] = array(
-                'title' => $this->image['title'] !== '' ? $this->image['title'] : $title,
-                'link' => self::sanitizeHttpUrl($this->image['link']) ?: $link,
-                'url' => $image,
-            );
+        $title = self::first($this->title, 'RSS2 Feed');
+        $link = self::first($this->link, $this->links['alternate']['href'] ?? '', 'http://localhost/');
+        $channel = ['title' => $title, 'link' => $link, 'description' => self::first($this->description, $title)];
+        if ($this->ttl !== null) {
+            $channel['ttl'] = $this->ttl;
+        }
+        if ($this->image['url'] !== '') {
+            $channel['image'] = [
+                'title' => self::first($this->image['title'], $title),
+                'link' => self::first($this->image['link'], $link),
+                'url' => $this->image['url'],
+            ];
         }
         return $channel;
     }
 
-    public function rssDocument()
+    /** The first of $texts that is not empty ("0" is not). */
+    private static function first(string ...$texts): string
     {
-        $xml = '<?xml version="1.0" encoding="utf-8" ?>' . "\n";
-        if ($this->xsl) $xml .= '<?xml-stylesheet type="text/xsl" href="' . self::escape($this->xsl) . '"?>' . "\n";
-        $xml .= '<rss version="2.0"';
-        foreach (self::NAMESPACES as $name => $uri) $xml .= " $name=\"$uri\"";
-        $xml .= ">\n<channel>\n";
+        return array_find($texts, static fn(string $text) => $text !== '') ?? '';
+    }
+
+    public function rssDocument(): string
+    {
+        $xml = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n";
+        if ($this->xsl !== '') {
+            $xml .= '<?xml-stylesheet type="text/xsl" href="' . self::escape($this->xsl) . "\"?>\n";
+        }
+        $xml .= '<rss version="2.0" ' . self::NAMESPACES . ">\n<channel>\n";
         foreach ($this->channel() as $name => $value) {
-            $xml .= is_array($value) ? "<$name>" . implode('', array_map(self::node(...), array_keys($value), $value)) . "</$name>\n" : self::node($name, $value);
+            $xml .= is_array($value)
+                ? "<$name>" . implode('', array_map(self::node(...), array_keys($value), $value)) . "</$name>\n"
+                : self::node($name, $value);
         }
-        $links = array(
-            array('href' => $this->self, 'rel' => 'self', 'type' => 'application/rss+xml'),
-            array('href' => $this->alternate['url'] ?? null, 'rel' => 'alternate', 'title' => $this->alternate['title'] ?? ''),
-            array('href' => $this->related['url'] ?? null, 'rel' => 'related', 'title' => $this->related['title'] ?? ''),
-        );
-        foreach ($links as $link) {
-            $link['href'] = self::sanitizeHttpUrl($link['href']);
-            if ($link['href'] !== '') $xml .= self::node('atom:link', '', array_filter($link, 'strlen'));
+        foreach (array_filter($this->links) as $attributes) {
+            $xml .= self::node('atom:link', '', $attributes);
         }
-        foreach ($this->items as $item) $xml .= $item->buildRss();
+        foreach ($this->items as $item) {
+            $xml .= $item->buildRss();
+        }
         return $xml . "</channel>\n</rss>";
     }
 
-    /** { "rss": { "@attributes": {"version": "2.0"}, "channel": {...} } } */
-    public function jsonDocument()
+    /**
+     * { "rss": { "@attributes": {"version": "2.0"}, "channel": {...} } }
+     *
+     * @return array{rss: array{'@attributes': array{version: string}, channel: object}}
+     */
+    public function jsonDocument(): array
     {
         $channel = $this->channel();
-        $items = array_map(fn($item) => $item->buildJson(), $this->items);
-        if ($items) $channel['item'] = count($items) === 1 ? $items[0] : $items;
-        return array('rss' => array('@attributes' => array('version' => '2.0'), 'channel' => (object)$channel));
+        $items = array_map(static fn(FeedItem $item) => (object)$item->buildJson(), $this->items);
+        if ($items !== []) {
+            $channel['item'] = count($items) === 1 ? $items[0] : $items;
+        }
+        return ['rss' => ['@attributes' => ['version' => '2.0'], 'channel' => (object)$channel]];
     }
 
     /**
      * Reduced JSON used by the "simple" mode: fields of the first item only.
+     *
+     * @return array<string, mixed>
      */
-    private function simpleDocument($doc)
+    private function simpleDocument(): array
     {
-        $item = $doc['rss']['channel']->item ?? null;
-        if (is_array($item)) {
-            $item = $item[0] ?? null;
+        $item = isset($this->items[0]) ? $this->items[0]->buildJson() : [];
+        $simple = array_map(static fn(?string $element) => $item[$element ?? ''] ?? null, self::SIMPLE_JSON);
+        $url = $simple['effective_url'];
+        $simple['domain'] = preg_replace('/^www\./', '', strtolower((string)parse_url(is_string($url) ? $url : '', PHP_URL_HOST)));
+        $content = $item['content_encoded'] ?? null;
+        if (is_string($content)) {
+            $simple['excerpt'] = $simple['content'];
+            $simple['content'] = $content;
+            $simple['word_count'] = count((array)preg_split('!\s+!', strip_tags($content), -1, PREG_SPLIT_NO_EMPTY));
         }
-        $get = function ($k) use ($item) {
-            return ($item && isset($item->$k)) ? $item->$k : null;
-        };
-        $simple = new stdClass();
-        $simple->title = $get('title');
-        $simple->excerpt = null;
-        $simple->date = null;
-        $simple->author = $get('dc_creator');
-        $simple->language = $get('dc_language');
-        $simple->url = $get('link');
-        $simple->effective_url = $get('dc_identifier');
-        $simple->domain = strtolower((string)@parse_url((string)$simple->effective_url, PHP_URL_HOST));
-        if (substr($simple->domain, 0, 4) === 'www.') {
-            $simple->domain = substr($simple->domain, 4);
-        }
-        $simple->word_count = null;
-        $simple->og_url = $get('og_url');
-        $simple->og_title = $get('og_title');
-        $simple->og_description = $get('og_description');
-        $simple->og_image = $get('og_image');
-        $simple->og_type = $get('og_type');
-        $simple->twitter_card = $get('twitter_card');
-        $simple->twitter_site = $get('twitter_site');
-        $simple->twitter_creator = $get('twitter_creator');
-        $simple->twitter_image = $get('twitter_image');
-        $simple->twitter_title = $get('twitter_title');
-        $simple->twitter_description = $get('twitter_description');
-        if ($get('content_encoded') !== null) {
-            $simple->content = $get('content_encoded');
-            $simple->word_count = count(preg_split('!\s+!', strip_tags($simple->content), -1, PREG_SPLIT_NO_EMPTY));
-            $simple->excerpt = $get('description');
-        } else {
-            $simple->content = $get('description');
-        }
-        if ($get('pubDate') !== null) {
-            $simple->date = gmdate(DATE_ATOM, strtotime($get('pubDate')));
+        $date = $item['pubDate'] ?? null;
+        if (is_string($date)) {
+            $simple['date'] = gmdate(DATE_ATOM, (int)strtotime($date));
         }
         return $simple;
     }

@@ -183,7 +183,7 @@ final class FeedWriterTest extends TestCase
         $f->addItem($i);
         $dom = new DOMDocument();
         $this->assertTrue($dom->loadXML($f->rssDocument()));
-        $this->assertSame("a_b?c ]]> \u{1F600}", $dom->getElementsByTagName('item')->item(1)->getElementsByTagName('title')->item(0)->textContent);
+        $this->assertSame("a_b\u{FFFD}c ]]> \u{1F600}", $dom->getElementsByTagName('item')->item(1)->getElementsByTagName('title')->item(0)->textContent);
         $this->assertSame('https://example.com/?a="&b=_', $dom->getElementsByTagNameNS('http://search.yahoo.com/mrss/', 'content')->item(0)->getAttribute('url'));
     }
 

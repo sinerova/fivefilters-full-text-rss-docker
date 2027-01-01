@@ -26,9 +26,9 @@ $options->enabled = true;
 // Enable or disable debugging. When enabled debugging works by passing
 // &debug to the makefulltextfeed.php querystring.
 // Valid values:
-// true or 'user' (default) - let user decide
-// false or anything else - disabled
-$options->debug = true;
+// true or 'user' - let user decide
+// false (default) or anything else - disabled
+$options->debug = false;
 
 // Default entries (without access key)
 // ----------------------

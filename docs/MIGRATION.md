@@ -4,7 +4,7 @@ This image is a maintained fork of the discontinued `heussd/fivefilters-full-tex
 
 - The old image ran on PHP 5 with `chmod 777` on the cache and rule directories and as root. The new one runs PHP 8.6 with read-only code and a non-writable web root.
 - The `rss-cache` volume is now mounted at `/var/www/html/cache` (it was `/var/www/html/cache/rss`). The app writes to `cache/rss/` under that path. Entries written by earlier images are not read (the format changed); the cache cleanup deletes them, or you can delete the volume, since the cache is disposable.
-- The `./custom` bind mount is unchanged.
+- The `./custom` bind mount is unchanged, and the service only reads it: add `:ro` to it in your own compose file, as in `compose.yml`.
 - The container now listens on 8080 internally. `compose.yml` publishes it as `127.0.0.1:8080` on the host (previously port 80 on all interfaces). Change the `ports:` entry if you need another binding, and put a reverse proxy with authentication in front of it before exposing it.
 - Behaviour changes that FreshRSS and other readers may see:
   - JSONP is off by default. Use plain JSON or RSS.

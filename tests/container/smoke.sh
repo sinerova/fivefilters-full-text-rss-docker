@@ -34,7 +34,7 @@ start() {
   local name=$1; shift
   "$CTR" run -d --name "$name" --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges "$@" "$IMG" >/dev/null
 }
-start "$NAME" -v "$NAME-cache:/var/www/html/cache" -v "$NAME-custom:/var/www/html/site_config/custom"
+start "$NAME" -v "$NAME-cache:/var/www/html/cache" -v "$NAME-custom:/var/www/html/site_config/custom:ro"
 # The containers of the last sections start now too, so that the test waits once for the health checks, not three times.
 start "$NAME-env" -e ftr_allowed_hosts=example.org
 start "$NAME-kill"

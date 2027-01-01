@@ -39,7 +39,7 @@ docker run --rm -v "$PWD:/repo:ro" --entrypoint php composer:2.11.4 -d memory_li
 ```
 
 - It also reports loose comparisons and `empty()` (strict rules), methods and constants that nothing uses, cURL outside `HumbleHttpAgent`, and functions such as `eval()` and `unserialize()`.
-- `phpstan-baseline.neon` lists the errors of older code. It may only get smaller: fix a new error, and do not add it. When you fix old ones, write the baseline again with `--generate-baseline /repo/tests/phpstan-baseline.neon` (without `:ro`) and lower `PHPSTAN_BASELINE` in `RepoConventionsTest.php`.
+- `phpstan-baseline.neon` lists the errors of older code. It may only get smaller: fix a new error, and do not add it. When you fix old ones, write the baseline again with `--generate-baseline /repo/tests/phpstan-baseline.neon` (without `:ro`) and lower the file's number in `PHPSTAN_BASELINE` in `RepoConventionsTest.php`.
 - To ignore one error, add `@phpstan-ignore <identifier> (reason)`. PHPStan refuses it without a reason.
 - `RepoConventionsTest.php` also limits the complexity of a function to 10 and makes new files declare strict types. Older code over the limit is listed there with its number, which may only go down.
 

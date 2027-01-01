@@ -429,7 +429,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         'libraries/content-extractor/SiteConfig.php SiteConfig::build' => 23,
         'libraries/content-extractor/SiteConfig.php SiteConfig::build_from_array' => 15,
         'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::__construct' => 12,
-        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::fetchAllOnce' => 39,
+        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::fetchAllOnce' => 36,
         'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::get' => 18,
         'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::parseMetaRefresh' => 12,
         'libraries/readability/Readability.php Readability::cleanConditionally' => 43,
@@ -458,16 +458,32 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         'libraries/Srcset.php',
         'libraries/content-extractor/ContentExtractor.php',
         'libraries/content-extractor/SiteConfig.php',
-        'libraries/feedwriter/FeedItem.php',
-        'libraries/feedwriter/FeedWriter.php',
         'libraries/humble-http-agent/HumbleHttpAgent.php',
         'libraries/humble-http-agent/HumbleHttpAgentDummy.php',
         'libraries/readability/Readability.php',
         'makefulltextfeed.php',
     ];
 
-    /** Errors that tests/phpstan-baseline.neon ignores. Lower it when the baseline gets smaller; never raise it. */
-    private const PHPSTAN_BASELINE = 2531;
+    /** Errors that tests/phpstan-baseline.neon ignores, by file. Lower a number when it gets smaller; never add or raise one. */
+    private const PHPSTAN_BASELINE = [
+        'cleancache.php' => 13,
+        'config.php' => 58,
+        'index.php' => 28,
+        'libraries/DisableSimplePieSanitize.php' => 3,
+        'libraries/FileCache.php' => 6,
+        'libraries/HostList.php' => 15,
+        'libraries/HtmlSanitizer.php' => 10,
+        'libraries/HtmlToText.php' => 105,
+        'libraries/JsonLd.php' => 39,
+        'libraries/SafeHttpUrl.php' => 60,
+        'libraries/Srcset.php' => 26,
+        'libraries/content-extractor/ContentExtractor.php' => 434,
+        'libraries/content-extractor/SiteConfig.php' => 165,
+        'libraries/humble-http-agent/HumbleHttpAgent.php' => 256,
+        'libraries/humble-http-agent/HumbleHttpAgentDummy.php' => 19,
+        'libraries/readability/Readability.php' => 294,
+        'makefulltextfeed.php' => 812,
+    ];
 
     /** @return string[] the application's own PHP files, relative to app/ */
     private static function ownPhpFiles(): array
@@ -476,16 +492,24 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             && !preg_match('~^libraries/(simplepie|language-detect)/|^cache/|^site_config/~', $f)));
     }
 
+    /** @return Stmt[] */
+    private static function statements(string $php): array
+    {
+        return (new PhpParser\ParserFactory())->createForHostVersion()->parse($php) ?? [];
+    }
+
     /** @return array<string, int> complexity of each function in $php over the limit, and of "(script)", the code outside them */
     public static function complexFunctions(string $php): array
     {
         $script = [];
         $declarations = [];
-        foreach ((new PhpParser\ParserFactory())->createForHostVersion()->parse($php) ?? [] as $statement) {
-            if ($statement instanceof Stmt\ClassLike || $statement instanceof Stmt\Function_ || $statement instanceof Stmt\Namespace_ || $statement instanceof Stmt\Use_) {
-                $declarations[] = $statement;
-            } else {
-                $script[] = $statement;
+        foreach (self::statements($php) as $statement) {
+            foreach ($statement instanceof Stmt\Namespace_ ? $statement->stmts : [$statement] as $inner) {
+                if ($inner instanceof Stmt\ClassLike || $inner instanceof Stmt\Function_) {
+                    $declarations[] = $inner;
+                } else {
+                    $script[] = $inner;
+                }
             }
         }
         $declarations[] = new Stmt\Function_('script', ['stmts' => $script]);
@@ -517,12 +541,18 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             ['K::many' => 11, 'many' => 11, '(script)' => 11],
             self::complexFunctions("<?php class K { function many(\$a) { $ifs } function few(\$a) { if (\$a) {} } } function many(\$a) { $ifs } $ifs")
         );
+        $this->assertSame(['(script)' => 11], self::complexFunctions("<?php namespace N; $ifs"));
     }
 
     /** @return bool whether $php starts with declare(strict_types=1) */
     public static function isStrict(string $php): bool
     {
-        return preg_match('~^<\?php\s+(?:(?://|#).*\n\s*|/\*.*?\*/\s*)*declare\(strict_types=1\);~s', $php) === 1;
+        $first = self::statements($php)[0] ?? null;
+        if (!$first instanceof Stmt\Declare_) {
+            return false;
+        }
+        $value = $first->declares[0]->value;
+        return $first->declares[0]->key->toLowerString() === 'strict_types' && $value instanceof PhpParser\Node\Scalar\Int_ && $value->value === 1;
     }
 
     public function testNewFilesDeclareStrictTypes(): void
@@ -535,14 +565,22 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     {
         $this->assertTrue(self::isStrict("<?php\n// note\n/* more */\ndeclare(strict_types=1);\n"));
         $this->assertFalse(self::isStrict("<?php\n\$x = 'declare(strict_types=1);';"));
+        $this->assertTrue(self::isStrict("<?php\ndeclare (strict_types = 1);"));
         $this->assertFalse(self::isStrict("<?php\ndeclare(strict_types=0);"));
+        $this->assertFalse(self::isStrict("<?php\n// note\n/*\ndeclare(strict_types=1);\n*/\n"));
     }
 
-    /** @return int how many errors a PHPStan baseline ignores */
-    public static function baselineErrors(string $neon): int
+    /** @return array<string, int> how many errors a PHPStan baseline ignores in each file; an entry of another form counts as "?" */
+    public static function baselineErrors(string $neon): array
     {
-        preg_match_all('~^\s*count: (\d+)$~m', $neon, $m);
-        return array_sum(array_map('intval', $m[1]));
+        $errors = [];
+        foreach (array_slice(preg_split('~^\t\t-$~m', $neon), 1) as $entry) {
+            $known = preg_match('~^\t\t\tcount: (\d+)\n\t\t\tpath: \.\./app/(\S+)$~m', $entry, $m) === 1;
+            [$file, $count] = $known ? [$m[2], (int)$m[1]] : ['?', 1];
+            $errors[$file] = ($errors[$file] ?? 0) + $count;
+        }
+        ksort($errors);
+        return $errors;
     }
 
     public function testPhpstanBaselineOnlyShrinks(): void
@@ -552,7 +590,9 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
 
     public function testBaselineLintCountsErrors(): void
     {
-        $this->assertSame(5, self::baselineErrors("parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tcount: 2\n\t\t\tpath: a\n\t\t-\n\t\t\tcount: 3\n"));
+        $entry = static fn(string $file, string $count) => "\t\t-\n\t\t\tmessage: '#x#'\n\t\t\tidentifier: y\n$count\t\t\tpath: ../app/$file\n\n";
+        $this->assertSame(['?' => 1, 'a.php' => 5, 'b.php' => 1], self::baselineErrors("parameters:\n\tignoreErrors:\n"
+            . $entry('b.php', "\t\t\tcount: 1\n") . $entry('a.php', "\t\t\tcount: 2\n") . $entry('a.php', "\t\t\tcount: 3\n") . $entry('a.php', '')));
     }
 
     // ---------------------------------------------------------------- 8. facts that must agree

@@ -29,9 +29,12 @@ final class ConfigTest extends TestCase
     }
 
     /** @param array<string, string> $env environment variables for the child process */
-    private static function loadOptions(array $env = array()): array
+    private static function loadOptions(array $env = array(), ?string $customConfig = null): array
     {
         $dir = self::stagedAppDir();
+        if ($customConfig !== null) {
+            file_put_contents($dir . '/custom_config.php', $customConfig);
+        }
         $script = tempnam(sys_get_temp_dir(), 'ftrcfg');
         file_put_contents($script, '<?php '
             . 'require ' . var_export($dir . '/config.php', true) . '; '
@@ -69,6 +72,13 @@ final class ConfigTest extends TestCase
         $opts = self::loadOptions();
         $this->assertFalse($opts['debug']);
         $this->assertFalse($opts['user_submitted_config']);
+    }
+
+    public function testDebugIsOffInAConfigThatDoesNotSetIt(): void
+    {
+        $opts = self::loadOptions(array(), '<?php $options->max_entries = 7;');
+        $this->assertSame(7, $opts['max_entries']);
+        $this->assertFalse($opts['debug']);
     }
 
     public function testEnvironmentOverridesOptions(): void

@@ -56,6 +56,8 @@ final class CharsetTest extends TestCase
             'latin1 in the header of a feed sent as HTML' => ['text/html; charset=iso-8859-1', '', $latin1],
             'latin1, declared' => ['application/rss+xml', ' encoding="iso-8859-1"', $latin1],
             'unknown name in the header' => ['application/rss+xml; charset=none', ' encoding="utf-8"', 'Café'],
+            'wrong name in the header of another type' => ['application/octet-stream; charset=iso-8859-1', ' encoding="utf-8"', 'Café'],
+            'wrong name in the header of plain text' => ['text/plain; charset=iso-8859-1', '', 'Café'],
         ];
     }
 

@@ -45,8 +45,9 @@ class HumbleHttpAgent
 	protected $maxParallelRequests = 5;
 	protected $maxResponseBytes = self::MAX_RESPONSE_BYTES;
 	protected $deadline = 0.0;
-	protected $curlOptions;
-	/** @var array<string, list<string>> libcurl's cookies of each redirect chain, by original URL. Not its handle, which would keep the response too. */
+	/** @var non-empty-array<int, mixed> */
+	protected array $curlOptions;
+	/** @var array<string, array<non-empty-string>> libcurl's cookies of each redirect chain, by original URL. Not its handle, which would keep the response too. */
 	private array $cookies = array();
 	protected $hostIpCache = array();
 	protected $share;
@@ -56,8 +57,8 @@ class HumbleHttpAgent
 	public $siteConfigBuilder = null; // can be set to an instance of ContentExtractor to have site config files used for custom HTTP headers
 	public $maxRedirects = 5;
 	public $rewriteUrls = array();
-	public $userAgentDefault;
-	public $referer;
+	public string $userAgentDefault;
+	public string $referer;
 	//public $userAgent = 'Mozilla/5.0';
 	
 	// Prevent certain file/mime types
@@ -344,6 +345,30 @@ class HumbleHttpAgent
 		$this->cookies = array();
 	}
 	
+	/**
+	 * The headers of a request: our own, or those of the site config in $own. CR, LF and NUL are stripped so that
+	 * no value can add a header of its own.
+	 *
+	 * @param array<string, string> $own
+	 * @return list<string>
+	 */
+	private function requestHeaders(array $own): array {
+		$values = array(
+			'Cookie' => $own['cookie'] ?? '', // else libcurl sends those that the site set
+			'User-Agent' => $own['user-agent'] ?? $this->userAgentDefault,
+			'Referer' => $own['referer'] ?? $this->referer, // for picky sites
+			'Accept-Encoding' => $own['accept-encoding'] ?? 'gzip', // decoded in get(), within maxResponseBytes
+		);
+		$headers = array();
+		foreach ($values as $name => $value) {
+			$value = str_replace(array("\r", "\n", "\0"), '', $value);
+			if ($value === '') continue;
+			$this->debug("......$name: $value");
+			$headers[] = "$name: $value";
+		}
+		return $headers;
+	}
+
 	// fetch all URLs without following redirects
 	public function fetchAllOnce(array $urls, $isRedirect=false) {
 		if (!$isRedirect) $urls = array_unique($urls);
@@ -376,26 +401,11 @@ class HumbleHttpAgent
 				unset($this->requests[$orig]['wrongGuess']);
 			}
 
-			// Site config http_header(...) lines override the defaults. gzip is decoded in get(), within
-			// maxResponseBytes. CR, LF and NUL are stripped so that no value can add a header of its own.
 			$scHeaders = array();
 			if (isset($this->siteConfigBuilder)) {
 				$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
 			}
-			$headerValues = array(
-				'Cookie' => $scHeaders['cookie'] ?? '',
-				'User-Agent' => $scHeaders['user-agent'] ?? $this->userAgentDefault,
-				'Referer' => $scHeaders['referer'] ?? $this->referer, // for picky sites
-				'Accept-Encoding' => $scHeaders['accept-encoding'] ?? 'gzip',
-			);
-			$headers = array();
-			foreach ($headerValues as $name => $value) {
-				$value = str_replace(array("\r", "\n", "\0"), '', (string)$value);
-				if ($value !== '') {
-					$this->debug("......$name: $value");
-					$headers[] = "$name: $value";
-				}
-			}
+			$headers = $this->requestHeaders($scHeaders);
 
 			$target = SafeHttpUrl::resolve($req_url, $this->hostIpCache);
 			if ($target === false) {
@@ -430,8 +440,7 @@ class HumbleHttpAgent
 				CURLOPT_NOBODY => ($_meth === 'HEAD'),
 			);
 			$this->requests[$orig] = array('headers'=>null, 'body'=>null);
-			// The site config's cookies replace those that the site set.
-			$pool[$orig] = array($_meth, $reqCurlOptions, isset($scHeaders['cookie']) ? null : $this->cookies[$orig] ?? array());
+			$pool[(string)$orig] = array($_meth, $reqCurlOptions, isset($scHeaders['cookie']));
 			$dispatched[$orig] = $url;
 		}
 
@@ -487,19 +496,22 @@ class HumbleHttpAgent
 	
 	/**
 	 * Runs the requests in $pool, at most maxParallelRequests at a time.
-	 * @param array<string, array{string, array<int, mixed>, ?list<string>}> $pool method, cURL options and cookies (null: do not use any), by original URL
+	 * @param array<string, array{string, non-empty-array<int, mixed>, bool}> $pool by original URL: method, cURL options,
+	 *        and whether they have a Cookie header, which the cookies of the redirect chain must not join
 	 */
 	private function transfer(array $pool): void {
 		$multi = curl_multi_init();
 		$active = array();
-		while ($pool || $active) {
-			while ($pool && count($active) < $this->maxParallelRequests) {
+		while ($pool !== array() || $active !== array()) {
+			while ($pool !== array() && count($active) < $this->maxParallelRequests) {
 				$orig = array_key_first($pool);
-				list($method, $options, $cookies) = $pool[$orig];
+				list($method, $options, $ownCookies) = $pool[$orig];
 				unset($pool[$orig]);
-				$handle = self::handle($options, $cookies);
+				$earlier = $this->cookies[$orig] ?? array();
+				$sent = $ownCookies ? array() : $earlier;
+				$handle = self::handle($options, $sent);
 				// One that cannot be added has no response, which is a failed fetch.
-				if (curl_multi_add_handle($multi, $handle) === CURLM_OK) $active[spl_object_id($handle)] = array($orig, $method, $cookies);
+				if (curl_multi_add_handle($multi, $handle) === CURLM_OK) $active[spl_object_id($handle)] = array($orig, $method, array_diff($earlier, $sent));
 			}
 			if (curl_multi_exec($multi, $running) !== CURLM_OK) break;
 			$done = curl_multi_info_read($multi);
@@ -507,24 +519,25 @@ class HumbleHttpAgent
 				if (curl_multi_select($multi) === -1) usleep(1000);
 				continue;
 			}
+			/** @var CurlHandle $handle */
 			$handle = $done['handle'];
-			list($orig, $method, $cookies) = $active[spl_object_id($handle)];
+			list($orig, $method, $unsent) = $active[spl_object_id($handle)];
 			unset($active[spl_object_id($handle)]);
 			$this->handleCurlResponse(curl_multi_getcontent($handle), curl_getinfo($handle) + array('curl_errno' => $done['result']), $orig, $method);
-			if ($cookies !== null) $this->cookies[$orig] = curl_getinfo($handle, CURLINFO_COOKIELIST);
+			// A later cookie replaces an earlier one. (The response cannot delete one that was not sent.)
+			$this->cookies[$orig] = array_merge($unsent, curl_getinfo($handle, CURLINFO_COOKIELIST));
 			curl_multi_remove_handle($multi, $handle);
 		}
 	}
 
 	/**
-	 * @param array<int, mixed> $options
-	 * @param ?list<string> $cookies
+	 * @param non-empty-array<int, mixed> $options
+	 * @param array<non-empty-string> $cookies in libcurl's format (CURLINFO_COOKIELIST)
 	 */
-	private static function handle(array $options, ?array $cookies): CurlHandle {
+	private static function handle(array $options, array $cookies): CurlHandle {
 		$handle = curl_init();
-		curl_setopt_array($handle, $options);
-		if ($cookies !== null) curl_setopt($handle, CURLOPT_COOKIEFILE, ''); // no file: turns on libcurl's cookies
-		foreach ($cookies ?? array() as $cookie) curl_setopt($handle, CURLOPT_COOKIELIST, $cookie);
+		curl_setopt_array($handle, $options + array(CURLOPT_COOKIEFILE => '')); // no file: turns on libcurl's cookies
+		foreach ($cookies as $cookie) curl_setopt($handle, CURLOPT_COOKIELIST, $cookie);
 		return $handle;
 	}
 

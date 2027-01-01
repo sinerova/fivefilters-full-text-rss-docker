@@ -1,38 +1,47 @@
 <?php
-/*
+declare(strict_types=1);
+
+/**
  * Feed item for Full-Text RSS. Stores elements, then builds an RSS 2.0 item or a JSON object.
+ *
+ * @phpstan-type Attributes array<string, scalar|null>
  */
-class FeedItem
+final class FeedItem
 {
-    private $elements = array();
+    /** @var array<string, non-empty-list<array{scalar|null, Attributes}>> content and attributes, by element name */
+    private array $elements = [];
 
     /**
      * Sets an element. Replaces earlier values with the same name.
+     *
+     * @param Attributes $attributes
      */
-    public function setElement($name, $content, $attributes = null)
+    public function setElement(string $name, string|int|float|bool|null $content, array $attributes = []): void
     {
-        $this->elements[$name] = array(array('content' => $content, 'attributes' => $attributes));
+        $this->elements[$name] = [[$content, $attributes]];
     }
 
     /**
      * Adds an element. Repeated names are kept in order (e.g. dc:creator, category).
+     *
+     * @param Attributes $attributes
      */
-    public function addElement($name, $content, $attributes = null)
+    public function addElement(string $name, string|int|float|bool|null $content, array $attributes = []): void
     {
-        $this->elements[$name][] = array('content' => $content, 'attributes' => $attributes);
+        $this->elements[$name][] = [$content, $attributes];
     }
 
-    public function setDescription($description)
+    public function setDescription(?string $description): void
     {
         $this->setElement('description', $description);
     }
 
-    public function setTitle($title)
+    public function setTitle(?string $title): void
     {
         $this->setElement('title', $title);
     }
 
-    public function setLink($link)
+    public function setLink(?string $link): void
     {
         $safe = FeedWriter::sanitizeHttpUrl($link);
         if ($safe !== '') {
@@ -45,59 +54,54 @@ class FeedItem
     /**
      * Sets pubDate from a UNIX timestamp or a date string. Unparseable dates are ignored.
      */
-    public function setDate($date)
+    public function setDate(int|string $date): void
     {
-        if (!is_numeric($date)) {
-            $date = strtotime((string)$date);
-            if ($date === false) {
-                return;
-            }
+        $time = is_numeric($date) ? (int)$date : strtotime($date);
+        if ($time !== false) {
+            $this->setElement('pubDate', date(DATE_RSS, $time));
         }
-        $this->setElement('pubDate', date(DATE_RSS, (int)$date));
     }
 
     /**
      * Builds the RSS 2.0 item. The og: and twitter: tags are left out of RSS,
      * as before; they appear only in JSON output.
      */
-    public function buildRss()
+    public function buildRss(): string
     {
         $xml = "<item>\n";
-        if (!isset($this->elements['title']) && !isset($this->elements['description'])) $xml .= FeedWriter::node('description', '');
+        if (!isset($this->elements['title']) && !isset($this->elements['description'])) {
+            $xml .= FeedWriter::node('description', '');
+        }
         foreach ($this->elements as $name => $values) {
-            if (preg_match('/^(twitter|og):/i', $name)) continue;
-            foreach ($values as $v) {
-                $attributes = $v['attributes'] ?? array();
-                if ($name === 'guid') $attributes = array('isPermaLink' => ($attributes['isPermaLink'] ?? '') === 'true' ? 'true' : 'false');
-                $xml .= FeedWriter::node($name, $v['content'], $attributes);
+            if (preg_match('/^(twitter|og):/i', $name) === 1) {
+                continue;
+            }
+            foreach ($values as [$content, $attributes]) {
+                if ($name === 'guid') {
+                    $attributes = ['isPermaLink' => ($attributes['isPermaLink'] ?? '') === 'true' ? 'true' : 'false'];
+                }
+                $xml .= FeedWriter::node($name, $content, $attributes);
             }
         }
         return $xml . "</item>\n";
     }
 
     /**
-     * Builds the item as a JSON object. ":" in names becomes "_".
-     * Repeated elements become arrays.
+     * Builds the item's JSON object. ":" in names becomes "_". Repeated elements become arrays, and
+     * an element with attributes only becomes {"@attributes": {...}}.
+     *
+     * @return array<string, mixed>
      */
-    public function buildJson()
+    public function buildJson(): array
     {
-        $out = array();
+        $json = [];
         foreach ($this->elements as $name => $values) {
-            $key = strtr($name, ':', '_');
-            $nodes = array();
-            foreach ($values as $v) {
-                $nodes[] = $this->jsonNode($v['content'], $v['attributes']);
+            $nodes = [];
+            foreach ($values as [$content, $attributes]) {
+                $nodes[] = $attributes !== [] && ($content === '' || $content === null) ? ['@attributes' => $attributes] : $content;
             }
-            $out[$key] = count($nodes) > 1 ? $nodes : $nodes[0];
+            $json[strtr($name, ':', '_')] = count($nodes) > 1 ? $nodes : $nodes[0];
         }
-        return (object)$out;
-    }
-
-    private function jsonNode($content, $attributes)
-    {
-        if (is_array($attributes) && count($attributes) && ($content === '' || $content === null)) {
-            return array('@attributes' => $attributes);
-        }
-        return $content;
+        return $json;
     }
 }

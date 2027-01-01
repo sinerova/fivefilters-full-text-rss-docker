@@ -51,13 +51,9 @@ function autoload($class_name) {
 	static $dir = null;
 	if ($dir === null) $dir = dirname(__FILE__).'/libraries/';
 	static $mapping = array(
-		// Include FeedCreator for RSS/Atom creation
+		// RSS and JSON output
 		'FeedWriter' => 'feedwriter/FeedWriter.php',
 		'FeedItem' => 'feedwriter/FeedItem.php',
-		'FeedWriter\\Feed' => 'feedwriter/upstream/Feed.php',
-		'FeedWriter\\Item' => 'feedwriter/upstream/Item.php',
-		'FeedWriter\\RSS2' => 'feedwriter/upstream/RSS2.php',
-		'FeedWriter\\InvalidOperationException' => 'feedwriter/upstream/InvalidOperationException.php',
 		// Include ContentExtractor and Readability for identifying and extracting content from URLs
 		'ContentExtractor' => 'content-extractor/ContentExtractor.php',
 		'SiteConfig' => 'content-extractor/SiteConfig.php',
@@ -631,7 +627,8 @@ if ($accept !== 'html') {
 	$result = false;
 	if ($response !== false && ($response['status_code'] === 200 || $response['status_code'] > 206 && $response['status_code'] < 300)) {
 		$feed->set_raw_data($response['body']);
-		if (preg_match('/^Content-Type:.*?;\s*charset=["\']?([^"\';\s]+)/im', $response['headers'], $match)) {
+		// A character set named for XML (or for a feed sent as HTML) comes before the one that the feed declares.
+		if (preg_match('!^Content-Type:\s*(?:application|text)/(?:xml|html|[^;\s]*\+xml)\s*;.*?charset=["\']?([^"\';\s]+)!im', $response['headers'], $match)) {
 			$feed->set_input_encoding($match[1]);
 		}
 		$result = @$feed->init();

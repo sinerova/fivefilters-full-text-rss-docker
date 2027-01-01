@@ -3535,786 +3535,6 @@ parameters:
 			path: ../app/libraries/content-extractor/SiteConfig.php
 
 		-
-			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 4
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Binary operation "\.\=" between "\<item\>\\n" and mixed results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Binary operation "\.\=" between non\-falsy\-string and mixed results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access an offset on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset ''attributes'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset ''content'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset ''description'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset ''isPermaLink'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset ''link'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset ''title'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot access offset mixed on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Cannot cast mixed to string\.$#'
-			identifier: cast.string
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:addElement\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:addElement\(\) has parameter \$attributes with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:addElement\(\) has parameter \$content with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:addElement\(\) has parameter \$name with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:buildJson\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:buildRss\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:jsonNode\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:jsonNode\(\) has parameter \$attributes with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:jsonNode\(\) has parameter \$content with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setDate\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setDate\(\) has parameter \$date with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setDescription\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setDescription\(\) has parameter \$description with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setElement\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setElement\(\) has parameter \$attributes with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setElement\(\) has parameter \$content with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setElement\(\) has parameter \$name with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setLink\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setLink\(\) has parameter \$link with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setTitle\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Method FeedItem\:\:setTitle\(\) has parameter \$title with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Only booleans are allowed in &&, int\<0, max\> given on the right side\.$#'
-			identifier: booleanAnd.rightNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Only booleans are allowed in an if condition, int\|false given\.$#'
-			identifier: if.condNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Parameter \#1 \$str of function strtr expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Parameter \#2 \$subject of function preg_match expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Parameter \#3 \$attributes of static method FeedWriter\:\:node\(\) expects array, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Property FeedItem\:\:\$elements has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedItem.php
-
-		-
-			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 2
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Binary operation "\." between ''\<\?xml\-stylesheet…'' and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Binary operation "\." between non\-falsy\-string and mixed results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 2
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Binary operation "\.\=" between mixed and non\-falsy\-string results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Binary operation "\.\=" between non\-falsy\-string and mixed results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 3
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access an offset on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access offset ''channel'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access offset ''item'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access offset ''link'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access offset ''rss'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access offset ''title'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 3
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access offset ''url'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 4
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot access property \$item on mixed\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot call method buildJson\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot call method buildRss\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot cast mixed to int\.$#'
-			identifier: cast.int
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Cannot cast mixed to string\.$#'
-			identifier: cast.string
-			count: 9
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:__construct\(\) has parameter \$format with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:addItem\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:addItem\(\) has parameter \$item with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:channel\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:createNewItem\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:enableSimpleJson\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:enableSimpleJson\(\) has parameter \$enable with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:escape\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:escape\(\) has parameter \$text with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:generateFeed\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:jsonDocument\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:node\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:node\(\) has parameter \$attributes with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:node\(\) has parameter \$name with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:node\(\) has parameter \$text with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:rssDocument\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:sanitizeHttpUrl\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:sanitizeHttpUrl\(\) has parameter \$url with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setAlternate\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setAlternate\(\) has parameter \$title with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setAlternate\(\) has parameter \$url with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setDescription\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setDescription\(\) has parameter \$description with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setFormat\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setFormat\(\) has parameter \$format with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setImage\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setImage\(\) has parameter \$link with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setImage\(\) has parameter \$title with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setImage\(\) has parameter \$url with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setLink\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setLink\(\) has parameter \$link with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setRelated\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setRelated\(\) has parameter \$title with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setRelated\(\) has parameter \$url with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setSelf\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setSelf\(\) has parameter \$url with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setTitle\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setTitle\(\) has parameter \$title with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setTtl\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setTtl\(\) has parameter \$ttl with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setXsl\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:setXsl\(\) has parameter \$xsl with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:simpleDocument\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Method FeedWriter\:\:simpleDocument\(\) has parameter \$doc with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Only booleans are allowed in &&, mixed given on the left side\.$#'
-			identifier: booleanAnd.leftNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Only booleans are allowed in a negated boolean, int\|false given\.$#'
-			identifier: booleanNot.exprNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Only booleans are allowed in a ternary operator condition, mixed given\.$#'
-			identifier: ternary.condNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Only booleans are allowed in an if condition, array given\.$#'
-			identifier: if.condNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Only booleans are allowed in an if condition, mixed given\.$#'
-			identifier: if.condNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Only booleans are allowed in \|\|, int\|false given on the right side\.$#'
-			identifier: booleanOr.rightNotBoolean
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#1 \$datetime of function strtotime expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#1 \$string of function htmlspecialchars expects string, string\|null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#1 \$string of function strip_tags expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#1 \$value of function count expects array\|Countable, list\<string\>\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#1 \(mixed\) of echo cannot be converted to string\.$#'
-			identifier: echo.nonString
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#2 \$array of function array_map expects array, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#2 \$array of function implode expects array\<string\>, list given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Parameter \#2 \$callback of function array_filter expects \(callable\(mixed\)\: bool\)\|null, ''strlen'' given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Part \$name \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 3
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Part \$tag \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$alternate has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$description has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$format has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$image has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$items has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$link has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$related has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$self has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$simpleJson has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$title has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$ttl has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Property FeedWriter\:\:\$xsl has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Short ternary operator is not allowed\. Use null coalesce operator if applicable or consider using long ternary\.$#'
-			identifier: ternary.shortNotAllowed
-			count: 3
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
-			message: '#^Variable property access on mixed\.$#'
-			identifier: property.dynamicName
-			count: 2
-			path: ../app/libraries/feedwriter/FeedWriter.php
-
-		-
 			message: '#^Access to an undefined property object\:\:\$replace_string\.$#'
 			identifier: property.notFound
 			count: 2
@@ -4324,12 +3544,6 @@ parameters:
 			message: '#^Argument of an invalid type mixed supplied for foreach, only iterables are supported\.$#'
 			identifier: foreach.nonIterable
 			count: 2
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Binary operation "\+\=" between mixed and array\{10002\: mixed, 10023\: array\{\}\|list\{0\: non\-falsy\-string, 1\?\: non\-falsy\-string, 2\?\: non\-falsy\-string, 3\?\: non\-falsy\-string\}, 42\: true, 19913\: true, 52\: false, 44\: bool\} results in an error\.$#'
-			identifier: assignOp.invalid
-			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -4387,12 +3601,6 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Cannot access offset ''accept\-encoding'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
 			message: '#^Cannot access offset ''body'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 8
@@ -4401,7 +3609,7 @@ parameters:
 		-
 			message: '#^Cannot access offset ''cookie'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
+			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -4429,21 +3637,9 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Cannot access offset ''referer'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
 			message: '#^Cannot access offset ''status_code'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 4
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Cannot access offset ''user\-agent'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -4456,36 +3652,6 @@ parameters:
 			message: '#^Cannot access offset \(int\|string\) on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 4
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Cannot access offset 10004 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Cannot access offset 10203 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Cannot access offset 13 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Cannot access offset 20312 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Cannot access offset 78 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 2
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -4873,12 +4039,6 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Only booleans are allowed in &&, array\<string, array\<int, array\<int, mixed\>\|string\|null\>\> given on the left side\.$#'
-			identifier: booleanAnd.leftNotBoolean
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
 			message: '#^Only booleans are allowed in &&, int\|false given on the left side\.$#'
 			identifier: booleanAnd.leftNotBoolean
 			count: 1
@@ -4927,7 +4087,7 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Only booleans are allowed in an if condition, array\<array\<int, array\|string\|null\>\> given\.$#'
+			message: '#^Only booleans are allowed in an if condition, array\<string, array\<int, array\<int, mixed\>\|bool\|string\>\> given\.$#'
 			identifier: if.condNotBoolean
 			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
@@ -4948,18 +4108,6 @@ parameters:
 			message: '#^Only booleans are allowed in an if condition, mixed given\.$#'
 			identifier: if.condNotBoolean
 			count: 3
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Only booleans are allowed in \|\|, array\<int, array\<int, list\<string\>\|string\|null\>\> given on the right side\.$#'
-			identifier: booleanOr.rightNotBoolean
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Only booleans are allowed in \|\|, array\<string, array\<int, array\<int, mixed\>\|string\|null\>\> given on the left side\.$#'
-			identifier: booleanOr.leftNotBoolean
-			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -4993,18 +4141,6 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Parameter \#1 \$handle of function curl_getinfo expects CurlHandle, mixed given\.$#'
-			identifier: argument.type
-			count: 2
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Parameter \#1 \$handle of function curl_multi_getcontent expects CurlHandle, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
 			message: '#^Parameter \#1 \$haystack of function stripos expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -5029,19 +4165,13 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Parameter \#1 \$object of function spl_object_id expects object, mixed given\.$#'
-			identifier: argument.type
-			count: 2
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Parameter \#1 \$path of method Uri\\WhatWg\\Url\:\:withPath\(\) expects string, string\|null given\.$#'
+			message: '#^Parameter \#1 \$own of method HumbleHttpAgent\:\:requestHeaders\(\) expects array\<string, string\>, mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Parameter \#1 \$pool of method HumbleHttpAgent\:\:transfer\(\) expects array\<string, array\{string, array\<int, mixed\>, list\<string\>\|null\}\>, non\-empty\-array\<array\{''GET''\|''HEAD'', non\-empty\-array, list\<string\>\|null\}\> given\.$#'
+			message: '#^Parameter \#1 \$path of method Uri\\WhatWg\\Url\:\:withPath\(\) expects string, string\|null given\.$#'
 			identifier: argument.type
 			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
@@ -5098,12 +4228,6 @@ parameters:
 			message: '#^Parameter \#1 \$value of function count expects array\|Countable, mixed given\.$#'
 			identifier: argument.type
 			count: 2
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Parameter \#2 \$handle of function curl_multi_remove_handle expects CurlHandle, mixed given\.$#'
-			identifier: argument.type
-			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -5167,12 +4291,6 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Parameter \#3 \$value of function curl_setopt expects non\-empty\-string, string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
 			message: '#^Part \$maxBytes \(mixed\) of encapsed string cannot be cast to string\.$#'
 			identifier: encapsedStringPart.nonString
 			count: 1
@@ -5193,7 +4311,7 @@ parameters:
 		-
 			message: '#^Possibly invalid array key type mixed\.$#'
 			identifier: offsetAccess.invalidOffset
-			count: 3
+			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
@@ -5203,8 +4321,8 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Property HumbleHttpAgent\:\:\$curlOptions has no type specified\.$#'
-			identifier: missingType.property
+			message: '#^Property HumbleHttpAgent\:\:\$cookies \(array\<string, array\<non\-empty\-string\>\>\) does not accept non\-empty\-array\<string, array\<string\>\>\.$#'
+			identifier: assign.propertyType
 			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
@@ -5269,12 +4387,6 @@ parameters:
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
 
 		-
-			message: '#^Property HumbleHttpAgent\:\:\$referer has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
 			message: '#^Property HumbleHttpAgent\:\:\$requestOptions has no type specified\.$#'
 			identifier: missingType.property
 			count: 1
@@ -5306,12 +4418,6 @@ parameters:
 
 		-
 			message: '#^Property HumbleHttpAgent\:\:\$siteConfigBuilder has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
-
-		-
-			message: '#^Property HumbleHttpAgent\:\:\$userAgentDefault has no type specified\.$#'
 			identifier: missingType.property
 			count: 1
 			path: ../app/libraries/humble-http-agent/HumbleHttpAgent.php
@@ -6970,12 +6076,6 @@ parameters:
 			path: ../app/makefulltextfeed.php
 
 		-
-			message: '#^Cannot call method addElement\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 15
-			path: ../app/makefulltextfeed.php
-
-		-
 			message: '#^Cannot call method addFootnotes\(\) on mixed\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -7261,36 +6361,6 @@ parameters:
 			message: '#^Cannot call method setAttribute\(\) on mixed\.$#'
 			identifier: method.nonObject
 			count: 2
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Cannot call method setDate\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 2
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Cannot call method setDescription\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 2
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Cannot call method setElement\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Cannot call method setLink\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 2
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Cannot call method setTitle\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 3
 			path: ../app/makefulltextfeed.php
 
 		-
@@ -7908,7 +6978,7 @@ parameters:
 		-
 			message: '#^Only booleans are allowed in &&, mixed given on the left side\.$#'
 			identifier: booleanAnd.leftNotBoolean
-			count: 13
+			count: 11
 			path: ../app/makefulltextfeed.php
 
 		-
@@ -7920,6 +6990,12 @@ parameters:
 		-
 			message: '#^Only booleans are allowed in &&, string given on the right side\.$#'
 			identifier: booleanAnd.rightNotBoolean
+			count: 2
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Only booleans are allowed in &&, string\|false given on the left side\.$#'
+			identifier: booleanAnd.leftNotBoolean
 			count: 2
 			path: ../app/makefulltextfeed.php
 
@@ -8026,6 +7102,24 @@ parameters:
 			path: ../app/makefulltextfeed.php
 
 		-
+			message: '#^Parameter \#1 \$date of method FeedItem\:\:setDate\(\) expects int\|string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#1 \$description of method FeedItem\:\:setDescription\(\) expects string\|null, mixed given\.$#'
+			identifier: argument.type
+			count: 2
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#1 \$description of method FeedWriter\:\:setDescription\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../app/makefulltextfeed.php
+
+		-
 			message: '#^Parameter \#1 \$document of class Dom\\XPath constructor expects Dom\\Document, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -8068,6 +7162,12 @@ parameters:
 			path: ../app/makefulltextfeed.php
 
 		-
+			message: '#^Parameter \#1 \$name of method FeedItem\:\:addElement\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 2
+			path: ../app/makefulltextfeed.php
+
+		-
 			message: '#^Parameter \#1 \$node of static method HtmlSanitizer\:\:toHtml\(\) expects Dom\\Node, mixed given\.$#'
 			identifier: argument.type
 			count: 3
@@ -8088,7 +7188,7 @@ parameters:
 		-
 			message: '#^Parameter \#1 \$string of function htmlspecialchars expects string, mixed given\.$#'
 			identifier: argument.type
-			count: 4
+			count: 2
 			path: ../app/makefulltextfeed.php
 
 		-
@@ -8099,12 +7199,6 @@ parameters:
 
 		-
 			message: '#^Parameter \#1 \$string of function mb_substr expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Parameter \#1 \$string of function rtrim expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
 			path: ../app/makefulltextfeed.php
@@ -8146,9 +7240,39 @@ parameters:
 			path: ../app/makefulltextfeed.php
 
 		-
+			message: '#^Parameter \#1 \$title of method FeedItem\:\:setTitle\(\) expects string\|null, mixed given\.$#'
+			identifier: argument.type
+			count: 3
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#1 \$title of method FeedWriter\:\:setImage\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#1 \$title of method FeedWriter\:\:setTitle\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 2
+			path: ../app/makefulltextfeed.php
+
+		-
 			message: '#^Parameter \#1 \$uri of static method Uri\\WhatWg\\Url\:\:parse\(\) expects string, mixed given\.$#'
 			identifier: argument.type
 			count: 2
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#1 \$url of method FeedWriter\:\:setAlternate\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#1 \$url of method FeedWriter\:\:setSelf\(\) expects string, mixed given\.$#'
+			identifier: argument.type
+			count: 1
 			path: ../app/makefulltextfeed.php
 
 		-
@@ -8212,6 +7336,18 @@ parameters:
 			path: ../app/makefulltextfeed.php
 
 		-
+			message: '#^Parameter \#2 \$content of method FeedItem\:\:addElement\(\) expects bool\|float\|int\|string\|null, mixed given\.$#'
+			identifier: argument.type
+			count: 9
+			path: ../app/makefulltextfeed.php
+
+		-
+			message: '#^Parameter \#2 \$content of method FeedItem\:\:setElement\(\) expects bool\|float\|int\|string\|null, mixed given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../app/makefulltextfeed.php
+
+		-
 			message: '#^Parameter \#2 \$data of function hash expects string, string\|false given\.$#'
 			identifier: argument.type
 			count: 1
@@ -8254,6 +7390,12 @@ parameters:
 			path: ../app/makefulltextfeed.php
 
 		-
+			message: '#^Parameter \#3 \$attributes of method FeedItem\:\:addElement\(\) expects array\<string, bool\|float\|int\|string\|null\>, array\<string, mixed\> given\.$#'
+			identifier: argument.type
+			count: 1
+			path: ../app/makefulltextfeed.php
+
+		-
 			message: '#^Parameter \#3 \$subject of function preg_replace expects array\<float\|int\|string\>\|string, mixed given\.$#'
 			identifier: argument.type
 			count: 1
@@ -8291,12 +7433,6 @@ parameters:
 
 		-
 			message: '#^Part \$mapping\[\$class_name\] \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: ../app/makefulltextfeed.php
-
-		-
-			message: '#^Part \$permalink \(mixed\) of encapsed string cannot be cast to string\.$#'
 			identifier: encapsedStringPart.nonString
 			count: 1
 			path: ../app/makefulltextfeed.php
