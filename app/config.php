@@ -231,10 +231,16 @@ final class Options
             $type === 'array' => self::readList($name, $value),
             !is_scalar($value) => null,
             $name === 'debug' && $value === 'admin' => false, // for the admin area, which is gone
-            $type === 'string', $name === 'proxy' && !is_bool($value) && !in_array(strtolower((string)$value), ['true', 'false'], true) => (string)$value,
+            $type === 'string', $name === 'proxy' && !self::isTrueOrFalse($value) => (string)$value,
             $value === 'user' && str_contains($type, '|') => 'user',
             default => self::readNumberOrBoolean($type, $value),
         };
+    }
+
+    /** Not 1, "yes" and so on, which can be the name of a proxy. */
+    private static function isTrueOrFalse(bool|int|float|string $value): bool
+    {
+        return is_bool($value) || in_array(strtolower((string)$value), ['true', 'false'], true);
     }
 
     /** "60" and "yes" are fine, and so is 1 for true, but true is not a number. */
