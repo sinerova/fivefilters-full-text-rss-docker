@@ -205,12 +205,7 @@ final class SafeHttpUrl
 				// 2001:0db8::/32 documentation prefix
 				if ($bin[2] === "\x0d" && $bin[3] === "\xb8") return false;
 			}
-			// 64:ff9b::/96 well-known NAT64 (only allow if embedded IPv4 is public;
-			// note 64:ff9b:1::/48 local-use NAT64 is rejected below by 2000::/3 check).
-			if (substr($bin, 0, 12) === "\x00\x64\xff\x9b\x00\x00\x00\x00\x00\x00\x00\x00") {
-				return self::isPublicIp((string)inet_ntop(substr($bin, 12)));
-			}
-			// Only global unicast 2000::/3 is allowed (blocks 100::/64 discard, 64:ff9b:1::/48, etc.).
+			// Only global unicast 2000::/3 is allowed (blocks 100::/64 discard, NAT64 64:ff9b::/96 and 64:ff9b:1::/48, etc.).
 			return ($first & 0xe0) === 0x20;
 		}
 

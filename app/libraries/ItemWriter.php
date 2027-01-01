@@ -22,8 +22,12 @@ final readonly class ItemWriter
         if ($date !== null) {
             $item->setDate($date);
         }
-        $add = static fn(string $name, ?string $value) => $value === null ? null : $item->addElement($name, $value);
-        array_map(static fn(string $author) => $add('dc:creator', $author), $this->authors($entry, $article));
+        $add = static function (string $name, ?string ...$values) use ($item): void {
+            foreach (array_filter($values, is_string(...)) as $value) {
+                $item->addElement($name, $value);
+            }
+        };
+        $add('dc:creator', ...$this->authors($entry, $article));
         foreach ($article->card ?? [] as $name => $value) {
             $add($name, $value);
         }
@@ -31,9 +35,8 @@ final readonly class ItemWriter
         $add('dc:format', $page instanceof NoPage ? null : $page->mime);
         $this->addIdentifier($item, $page, $link);
         $add('dc:type', $article?->isNativeAd === true ? 'Native Ad' : null);
-        array_map(static fn(\SimplePie\Category $category) => $add('category', $category->get_label()), $entry->item?->get_categories() ?? []);
-        $enclosures = $this->options->keep_enclosures ? $entry->item?->get_enclosures() : null;
-        array_map(fn(\SimplePie\Enclosure $enclosure) => $this->addEnclosure($item, $enclosure), $enclosures ?? []);
+        $add('category', ...array_map(static fn(\SimplePie\Category $category) => $category->get_label(), array_values($entry->item?->get_categories() ?? [])));
+        $this->addEnclosures($item, $entry);
         return $item;
     }
 
@@ -70,6 +73,7 @@ final readonly class ItemWriter
             $message,
         );
         $parts = is_string($content) ? [$content] : [$replace($this->options->message_to_prepend), $content, $replace($this->options->message_to_append)];
+        $parts = array_values(array_filter($parts, static fn(ArticleContent|string $part) => $part !== ''));
         $html = match (true) {
             $form instanceof TextContent => $this->text($parts, $form->width),
             default => implode('', array_map($this->html(...), $parts)),
@@ -121,8 +125,8 @@ final readonly class ItemWriter
             return array_slice($article->authors ?? [], 0, 1);
         }
         // SimplePie has the name of some authors as their email address.
-        $names = array_map(static fn(\SimplePie\Author $author) => $author->get_name() ?? $author->get_email(), $authors);
-        return array_values(array_filter($names, is_string(...)));
+        $names = array_map(static fn(\SimplePie\Author $author) => Channel::text($author->get_name() ?? $author->get_email()), $authors);
+        return array_values(array_filter($names, static fn(string $name) => $name !== ''));
     }
 
     /** Null for none, or something that is no language code. */
@@ -155,6 +159,14 @@ final readonly class ItemWriter
         $item->addElement('dc:identifier', $url);
         if ($this->request->effectiveUrl && !$page instanceof NoPage) {
             $item->setLink($url);
+        }
+    }
+
+    private function addEnclosures(FeedItem $item, Entry $entry): void
+    {
+        $enclosures = $this->options->keep_enclosures ? $entry->item?->get_enclosures() : null;
+        foreach ($enclosures ?? [] as $enclosure) {
+            $this->addEnclosure($item, $enclosure);
         }
     }
 

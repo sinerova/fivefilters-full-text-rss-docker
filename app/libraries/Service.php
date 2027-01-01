@@ -33,7 +33,10 @@ final readonly class Service
             }
             new self($options, Request::from($options, $query, $isArticle), $query)->run();
         } catch (Refused $refused) {
-            http_response_code($refused->getCode());
+            if (!headers_sent()) { // as they are after debug output
+                http_response_code($refused->getCode());
+                header('Cache-Control: no-store'); // for one, DNS may answer again in a moment
+            }
             echo $refused->getMessage();
         }
     }
@@ -51,8 +54,8 @@ final readonly class Service
         }
         $proxy = $this->proxy();
         $cache = $this->cache();
-        // Every option and parameter that can change the result is in the request or the options.
-        $id = hash('sha256', serialize([4, $this->request, $this->options]));
+        // Everything that can change the result. The links to the feed itself have the request's parameters as they are.
+        $id = hash('sha256', serialize([5, $this->request, $this->options, $self->absolute()]));
         $expires = null;
         $cached = $cache?->load($id, $expires);
         if (is_string($cached)) {
@@ -87,21 +90,20 @@ final readonly class Service
         $http = new HttpClient($options, $configs, $proxy, $deadline);
         // After the cache, as it looks the host up. The message does not say why: that would tell what hosts resolve to.
         if ($this->request->html === null && !$http->mayFetch($this->request->url)) {
-            header('Cache-Control: no-store'); // DNS may answer again in a moment
             throw new Refused('This URL cannot be fetched', 400);
         }
         $extractor = new ContentExtractor($configs, $this->request->images);
-        $policy = new UrlPolicy($options);
-        $pages = new Pages($options, $this->request, $http, $extractor, $configs, $policy);
-        $builder = new FeedBuilder($options, $this->request, $http, $pages, $extractor, $policy);
-        $feed = $builder->build($this->channel($http), $self->absolute());
+        $pages = new Pages($options, $this->request, $http, $extractor, $configs);
+        $builder = new FeedBuilder($options, $this->request, $http, $pages, $extractor);
+        $channel = $this->channel($http);
+        $feed = $builder->build($channel, $self->absolute());
         $result = match (true) {
-            $this->request->isArticle => $feed->articleDocument(),
+            $this->request->isArticle => $feed->articleDocument($this->request->summary),
             $this->request->json => $feed->jsonDocument(),
             default => $feed->rssDocument(),
         };
         // If the site is down, do not ask it again every time, but soon.
-        return [$result, min($options->cache_time * 60, $builder->hasFailed() ? self::SECONDS_ON_FAILURE : PHP_INT_MAX)];
+        return [$result, min($options->cache_time * 60, $builder->hasFailed($channel) ? self::SECONDS_ON_FAILURE : PHP_INT_MAX)];
     }
 
     /** What is at the request's address: a feed, or else a page. */
@@ -163,12 +165,12 @@ final readonly class Service
         return $server === 'direct' ? null : $server;
     }
 
-    /** @param array<string, mixed> $servers */
+    /** @param array<int|string, mixed> $servers */
     private static function proxyName(array $servers, mixed $asked): ?string
     {
         return match (true) {
             $servers === [], in_array($asked, [false, '0'], true) => null,
-            in_array($asked, [true, '1'], true) => array_rand($servers),
+            in_array($asked, [true, '1'], true) => (string)array_rand($servers),
             is_string($asked) && isset($servers[$asked]) => $asked,
             default => throw new Refused('Proxy not recognised.'),
         };

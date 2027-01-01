@@ -17,18 +17,6 @@ final class ContentExtractor
         'name' => ['twitter:card', 'twitter:site', 'twitter:creator', 'twitter:description', 'twitter:title', 'twitter:image'],
     ];
 
-    /** What sites mark for readers like this one: CSS selectors, by mark. */
-    private const array MARKS = [
-        'hentry' => '[class~="hentry"]',
-        'instapaper_title' => '[class~="instapaper_title"]',
-        'instapaper_body' => '[class~="instapaper_body"]',
-        'articleBody' => '[itemprop="articleBody"]',
-        'author' => 'a[rel~="author"]',
-        'published_time' => 'meta[property="article:published_time"]',
-        'pubdate' => 'time[pubdate]',
-        'json_ld' => 'script[type*="application/ld+json" i]',
-    ];
-
     /** @var array{string, Readability}|null the HTML of the page parsed last, and the result */
     private ?array $parsed = null;
 
@@ -45,10 +33,16 @@ final class ContentExtractor
         return $this->parsed[1];
     }
 
+    /** Parses a page with the replacements that its site's rules make in the HTML. */
+    public function read(string $html, string $url, ?SiteConfig $rules = null): Readability
+    {
+        return $this->parse(($rules ?? $this->configs->forPage($url, $html))->replaceStrings($html), $url);
+    }
+
     public function extract(string $html, string $url): Article
     {
         $rules = $this->configs->forPage($url, $html);
-        $readability = $this->parse($rules->replaceStrings($html), $url);
+        $readability = $this->read($html, $url, $rules);
         $this->parsed = null; // it is changed below
         $page = $readability->dom;
         $article = new Article($readability, Urls::baseOf($page, $url));
@@ -73,11 +67,16 @@ final class ContentExtractor
         $article->authors = self::authorsByRules($rules->all('author'), $xpaths);
         foreach ($rules->all('date') as $expression) {
             $found = $xpaths->find($expression);
-            $article->date ??= self::time(is_string($found) ? $found : ($found[0] ?? null)?->textContent);
+            $article->date = self::time(is_string($found) ? $found : ($found[0] ?? null)?->textContent);
+            if ($article->date !== null) {
+                break;
+            }
         }
         foreach ($rules->all('strip') as $expression) {
             $found = $xpaths->find($expression);
-            array_map(self::remove(...), is_array($found) ? $found : []);
+            foreach (is_array($found) ? $found : [] as $node) {
+                self::remove($node);
+            }
         }
     }
 
@@ -90,11 +89,7 @@ final class ContentExtractor
                 continue;
             }
             Debug::log("Title matched (XPath: $expression)");
-            return match (true) {
-                is_string($found) => $found,
-                $found[0] instanceof Dom\Element => self::takeText($found[0]),
-                default => (string)$found[0]->textContent,
-            };
+            return is_string($found) ? $found : self::takeText($found[0]);
         }
         return null;
     }
@@ -122,8 +117,7 @@ final class ContentExtractor
     {
         $language = trim((string)$page->documentElement?->getAttribute('lang'));
         if ($language === '') {
-            $meta = array_find(iterator_to_array($page->getElementsByTagName('meta')), static fn(Dom\Element $meta) => $meta->getAttribute('name') === 'DC.language');
-            $language = trim((string)$meta?->getAttribute('content'));
+            $language = trim((string)array_last(iterator_to_array($page->querySelectorAll('meta[name="DC.language"][content]'), false))?->getAttribute('content'));
         }
         $article->language = $language === '' ? null : $language;
 
@@ -199,15 +193,15 @@ final class ContentExtractor
             $this->prune($article, $elements[0], $rules);
             return true;
         }
-        $article->body = $body = $article->readability->createElement('div');
+        $body = $article->readability->createElement('div');
         foreach ($elements as $element) {
-            $isInside = array_any(iterator_to_array($body->childNodes), static fn(Dom\Node $part) => $part->contains($element));
-            if ($element->parentNode !== null && !$isInside) {
+            if ($element->parentNode !== null && !$body->contains($element)) {
                 $this->prune($article, $element, $rules);
                 $body->appendChild($element);
             }
         }
-        return $body->hasChildNodes();
+        $article->body = $body->hasChildNodes() ? $body : null;
+        return $article->body !== null;
     }
 
     /** Removes what does not look like content. */
@@ -218,54 +212,62 @@ final class ContentExtractor
         }
     }
 
-    /** Looks for what the rules did not find, unless they say not to. */
+    /**
+     * Looks for what the rules did not find, unless they say not to. Each step sees the page as the one before left it:
+     * a title that was found is no longer in it.
+     */
     private function detect(Article $article, SiteConfig $rules, Dom\Document $page): void
     {
         $wants = static fn(string $part): bool => $article->lacks($part) && ($rules->all($part) === [] || $rules->is('autodetect_on_failure'));
-        $marked = array_map(static fn(string $selector) => iterator_to_array($page->querySelectorAll($selector), false), self::MARKS);
-        if ($marked['hentry'] !== [] && ($wants('title') || $wants('body'))) {
-            $this->detectInHentry($article, $marked['hentry'][0], $rules, $wants);
+        $hentry = $wants('title') || $wants('body') ? $page->querySelector('[class~="hentry"]') : null;
+        if ($hentry !== null) {
+            $this->detectInHentry($article, $hentry, $rules, $wants);
         }
-        $this->detectContent($article, $marked, $rules, $wants);
-        $this->detectByMark($article, $marked, $wants);
+        $this->detectContent($article, $page, $rules, $wants);
+        $this->detectByMark($article, $page, $wants);
         if (!$rules->is('skip_json_ld')) {
-            self::detectInJsonLd($article, $marked['json_ld'], $wants);
+            self::detectInJsonLd($article, $page, $wants);
         }
         $this->detectByReadability($article, $rules, $wants('title'), $wants('body'));
     }
 
     /**
-     * @param array<key-of<self::MARKS>, list<Dom\Element>> $marked
+     * Instapaper's class names, and Schema.org.
+     *
      * @param Closure(string): bool $wants
      */
-    private function detectContent(Article $article, array $marked, SiteConfig $rules, Closure $wants): void
+    private function detectContent(Article $article, Dom\Document $page, SiteConfig $rules, Closure $wants): void
     {
-        if ($marked['instapaper_title'] !== [] && $wants('title')) {
-            $article->title = self::takeText($marked['instapaper_title'][0]);
+        $title = $wants('title') ? $page->querySelector('[class~="instapaper_title"]') : null;
+        if ($title !== null) {
+            $article->title = self::takeText($title);
         }
-        if ($marked['instapaper_body'] !== [] && $wants('body')) {
-            $this->useAsBody($article, [$marked['instapaper_body'][0]], $rules);
+        $body = $wants('body') ? $page->querySelector('[class~="instapaper_body"]') : null;
+        if ($body !== null) {
+            $this->useAsBody($article, [$body], $rules);
         }
         if ($wants('body')) {
-            $this->useIfNotEmpty($article, $marked['articleBody'], $rules);
+            $this->useIfNotEmpty($article, iterator_to_array($page->querySelectorAll('[itemprop="articleBody"]'), false), $rules);
         }
     }
 
     /**
      * Only if there is exactly one: several can mean several authors, or a page that lists several articles.
      *
-     * @param array<key-of<self::MARKS>, list<Dom\Element>> $marked
      * @param Closure(string): bool $wants
      */
-    private function detectByMark(Article $article, array $marked, Closure $wants): void
+    private function detectByMark(Article $article, Dom\Document $page, Closure $wants): void
     {
-        $one = static fn(string $mark): ?Dom\Element => count($marked[$mark]) === 1 ? $marked[$mark][0] : null;
-        $author = trim((string)$one('author')?->textContent);
-        if ($author !== '' && $wants('author')) {
-            $article->authors = [$author];
+        $one = static function (string $selector) use ($page): ?Dom\Element {
+            $found = $page->querySelectorAll($selector);
+            return $found->length === 1 ? $found->item(0) : null;
+        };
+        if ($wants('author')) {
+            $article->authors = self::notBlank([(string)$one('a[rel~="author"]')?->textContent]);
         }
         if ($wants('date')) {
-            $article->date = self::time($one('published_time')?->getAttribute('content')) ?? self::time($one('pubdate')?->textContent);
+            $article->date = self::time($one('meta[property="article:published_time"][content]')?->getAttribute('content'))
+                ?? self::time($one('time[pubdate]')?->textContent);
         }
     }
 
@@ -322,15 +324,15 @@ final class ContentExtractor
         }
     }
 
-    /**
-     * @param list<Dom\Element> $scripts
-     * @param Closure(string): bool $wants
-     */
-    private static function detectInJsonLd(Article $article, array $scripts, Closure $wants): void
+    /** @param Closure(string): bool $wants */
+    private static function detectInJsonLd(Article $article, Dom\Document $page, Closure $wants): void
     {
-        if ($scripts === [] || (!$wants('title') && !$wants('author') && !$wants('date'))) {
+        if (!$wants('title') && !$wants('author') && !$wants('date')) {
             return;
         }
+        // The type can have a parameter: application/ld+json; charset=utf-8
+        $scripts = array_values(array_filter(iterator_to_array($page->getElementsByTagName('script')), static fn(Dom\Element $script)
+            => strtolower(trim(explode(';', (string)$script->getAttribute('type'))[0])) === 'application/ld+json'));
         $found = JsonLd::extract(array_map(static fn(Dom\Element $script) => (string)$script->textContent, $scripts));
         $article->title = $wants('title') ? $found['title'] : $article->title;
         $article->authors = $wants('author') ? $found['authors'] : $article->authors;
@@ -345,9 +347,9 @@ final class ContentExtractor
         Debug::log('Using Readability');
         // It changes the page, so take the body out first.
         $article->body = $article->body === null ? null : self::copy($article->body);
-        $content = $article->readability->init();
+        $content = $article->readability->grabArticle();
         if ($title) {
-            $article->title = (string)$article->readability->getTitle()?->textContent;
+            $article->title = $article->readability->title;
         }
         if ($body && $content !== null) {
             $article->body = $content->childNodes->length === 1 ? $content->firstElementChild ?? $content : $content;
@@ -368,8 +370,8 @@ final class ContentExtractor
             $article->body = self::withoutImages($article, $body);
             return;
         }
-        $image = $article->card['og:image'] ?? '';
-        if ($rules->is('insert_detected_image') && $body->hasChildNodes() && str_starts_with($image, 'http') && $body->getElementsByTagName('img')->length === 0) {
+        $image = Urls::http($article->card['og:image'] ?? '');
+        if ($rules->is('insert_detected_image') && $body->hasChildNodes() && $image !== '' && $body->getElementsByTagName('img')->length === 0) {
             $img = $article->readability->createElement('img');
             $img->setAttribute('src', $image);
             $img->setAttribute('class', 'ff-og-image-inserted');
@@ -430,11 +432,13 @@ final class ContentExtractor
         return $copy instanceof Dom\Element ? $copy : $element;
     }
 
-    /** The element's text, which is then only in one place: the element is removed. */
-    private static function takeText(Dom\Element $element): string
+    /** The node's text, which is then only in one place: the node is removed, unless it is an attribute. */
+    private static function takeText(Dom\Node $node): string
     {
-        $text = (string)$element->textContent;
-        $element->remove();
+        $text = (string)$node->textContent;
+        if (!$node instanceof Dom\Attr) {
+            self::remove($node);
+        }
         return $text;
     }
 

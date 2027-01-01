@@ -87,12 +87,13 @@ final readonly class ArticleContent
         }
     }
 
-    /** The first words, from its first paragraphs. */
+    /** The first words, from its first paragraphs, or from all of it if there are none (or it is one). */
     public function start(): string
     {
         $text = '';
-        foreach ($this->element->getElementsByTagName('p') as $p) {
-            $text .= preg_replace("/[\n\r\t ]+/", ' ', (string)$p->textContent) . ' ';
+        $paragraphs = $this->element->getElementsByTagName('p');
+        foreach ($paragraphs->length === 0 ? [$this->element] : $paragraphs as $p) {
+            $text .= preg_replace("/[\n\r\t ]+/", ' ', HtmlToText::textOf($p)) . ' ';
             if (strlen($text) > 200) {
                 break;
             }

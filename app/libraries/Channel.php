@@ -22,9 +22,15 @@ final readonly class Channel
         return new self(true, '', self::plain("Content extracted from $url"), $url, null, null, null, [new Entry($url, null)]);
     }
 
+    /** The start of a web page, which SimplePie would read to the end, using much memory. */
+    private const string WEB_PAGE = '/^(?:\xEF\xBB\xBF)?(?:\s++|<\?xml[^>]*+>|<!--.*?-->)*+<(?:!doctype\s+html|html)\b/is';
+
     /** The feed in $response, or null if it has none. SimplePie gets the text only, so it never opens a connection or a file. */
     public static function ofFeed(Response $response, int $max): ?self
     {
+        if (preg_match(self::WEB_PAGE, $response->body) === 1) {
+            return null;
+        }
         // Its clean-up of HTML is ours: HtmlSanitizer, with the options and the site's rules.
         $sanitize = new class extends \SimplePie\Sanitize {
             /** @param string $data */
@@ -84,6 +90,6 @@ final readonly class Entry
     public function __construct(public string $permalink, public ?\SimplePie\Item $item)
     {
         // SimplePie encodes the colons in a path, and some sites expect them as they are.
-        $this->url = Urls::http(str_replace('%3A', ':', htmlspecialchars_decode(trim($permalink))));
+        $this->url = Urls::http($item === null ? $permalink : str_replace('%3A', ':', htmlspecialchars_decode(trim($permalink))));
     }
 }

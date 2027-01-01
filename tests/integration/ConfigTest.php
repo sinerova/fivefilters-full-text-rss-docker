@@ -90,10 +90,16 @@ final class ConfigTest extends TestCase
 
     public function testUnusableEnvironmentValueIsIgnored(): void
     {
-        $opts = self::loadOptions(array('ftr_max_entries' => '', 'ftr_caching' => 'false', 'ftr_cache_time' => 'soon'));
-        $this->assertSame(25, $opts['max_entries']);
-        $this->assertSame(120, $opts['cache_time']);
-        $this->assertFalse($opts['caching']);
+        $env = array('ftr_max_entries' => '', 'ftr_caching' => 'maybe', 'ftr_cache_time' => 'soon', 'ftr_http_timeout' => '1.9', 'ftr_max_redirects' => 'true', 'ftr_detect_language' => 'yes');
+        $this->assertSame(array_diff_key(self::loadOptions(), array('cache_dir' => '')), array_diff_key(self::loadOptions($env), array('cache_dir' => '')));
+    }
+
+    public function testValuesAreReadAsTheTypeOfTheOption(): void
+    {
+        $opts = self::loadOptions(array('ftr_caching' => 'no', 'ftr_key_required' => 'yes', 'ftr_cors' => '1', 'ftr_summary' => 'true', 'ftr_content' => 'user',
+            'ftr_detect_language' => '3', 'ftr_proxy' => 'no', 'ftr_blocked_message' => 'true'));
+        $this->assertSame(array(false, true, true, true, 'user', 3, 'no', 'true'), array_map(static fn(string $name) => $opts[$name],
+            array('caching', 'key_required', 'cors', 'summary', 'content', 'detect_language', 'proxy', 'blocked_message')));
     }
 
     /** A custom_config.php of an earlier version: a copy of every option, some of which are gone. */
@@ -103,7 +109,7 @@ final class ConfigTest extends TestCase
             $options->debug = "admin"; $options->max_entries = 7; $options->admin_credentials = array("username" => "a", "password" => "b");
             $options->allowed_parsers = array("libxml", "html5php"); $options->apc = true; $options->cache_time = "60";
             if (!defined("_FF_FTR_VERSION")) define("_FF_FTR_VERSION", "3.8");');
-        $this->assertSame('admin', $opts['debug']);
+        $this->assertFalse($opts['debug'], 'there is no admin any more');
         $this->assertSame(7, $opts['max_entries']);
         $this->assertSame(60, $opts['cache_time']);
     }

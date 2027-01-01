@@ -63,6 +63,17 @@ final class HtmlToText
         return trim((string)preg_replace("/\n{3,}/", "\n\n", $converter->done));
     }
 
+    /** The text of $element as it is, without what is never shown, such as styles. */
+    public static function textOf(Dom\Element $element): string
+    {
+        /** @var Dom\Element $copy */
+        $copy = $element->cloneNode(true);
+        foreach ($copy->querySelectorAll(implode(', ', self::SKIP)) as $hidden) {
+            $hidden->remove();
+        }
+        return (string)$copy->textContent;
+    }
+
     private function children(Dom\Node $node, int $depth): void
     {
         foreach ($node->childNodes as $child) {
@@ -82,7 +93,7 @@ final class HtmlToText
     private function element(Dom\Element $element, int $depth): void
     {
         if ($depth >= self::MAX_DEPTH) { // keep the text, drop the structure
-            $this->text .= self::oneLine((string)$element->textContent);
+            $this->text .= self::oneLine(self::textOf($element));
             return;
         }
         $tag = strtolower($element->localName);

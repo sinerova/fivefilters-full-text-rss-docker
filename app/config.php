@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /*
  * The options of Full-Text RSS and their defaults, which are what the Docker image runs with.
  *
@@ -7,17 +9,18 @@
  *     <?php
  *     $options->max_entries = 50;
  *
- * or in the environment as ftr_<option> (ftr_max_entries=50), which comes before custom_config.php. There, "true" and
- * "false" are booleans, and allowed_hosts, allowed_urls and blocked_urls are separated by commas; other lists cannot
- * be set that way.
+ * or in the environment as ftr_<option> (ftr_max_entries=50), which wins over custom_config.php. There, the lists
+ * allowed_hosts, allowed_urls and blocked_urls are separated by commas; other lists cannot be set that way. A value that
+ * an option cannot have is ignored, with a message in the log.
  *
  * An option that says "'user'" can be true (always), false (never) or 'user' (the request's parameter decides).
  */
 
-/** Names that are not declared here are options of earlier versions in a custom_config.php. They have no effect. */
-#[AllowDynamicProperties]
 final class Options
 {
+    /** Lists that can be a text with commas, as in the environment. */
+    private const array TEXT_LISTS = ['allowed_hosts', 'allowed_urls', 'blocked_urls'];
+
     /** False: answer every request with a message that the service is disabled. */
     public bool $enabled = true;
     /**
@@ -29,7 +32,7 @@ final class Options
 
     // ---- What a feed contains
 
-    /** Items in a feed without &max=, and the most that &max= can ask for. */
+    /** Items in a feed without &max= (also if that is more than max_entries), and the most that &max= can ask for. */
     public int $default_entries = 10;
     public int $max_entries = 25;
     /** The same for a request with an access key. */
@@ -78,8 +81,8 @@ final class Options
     public bool|string $xss_filter = true;
     /**
      * Site rules for pages made with the same software, by a piece of their HTML: the host whose rules to add, and
-     * whether the piece must be in the first 8000 bytes.
-     * @var array<string, array{hostname: string, head?: bool}>
+     * whether the piece must be in the first 8000 bytes. Only the host is enough.
+     * @var array<string, string|array{hostname: string, head?: bool}>
      */
     public array $fingerprints = [
         '<meta name="generator" content="Posterous"' => ['hostname' => 'fingerprint.posterous.com', 'head' => true],
@@ -130,7 +133,7 @@ final class Options
     public string $blocked_message = '<strong>URL blocked</strong>';
     /**
      * Access keys (&key=), by a number that stays the same: links to the feed name the key by it, with a hash.
-     * @var array<int, string>
+     * @var array<int|string, string>
      */
     public array $api_keys = [];
     /** Refuse requests without a key. */
@@ -158,7 +161,7 @@ final class Options
     /**
      * Proxies by name: ['host' => '127.0.0.1:8888', 'auth' => 'user:password'], or [] for a direct connection. A proxy
      * looks up hosts itself, so it must refuse private addresses itself.
-     * @var array<string, array{host?: string, auth?: string}|'direct'>
+     * @var array<int|string, array{host?: string, auth?: string}|'direct'>
      */
     public array $proxy_servers = [];
     /** The name of the proxy to use, true for a random one, false for none. */
@@ -166,7 +169,7 @@ final class Options
     /** Let &proxy= choose: a name, 1 (random) or 0 (none). */
     public bool $allow_proxy_override = true;
     public int $max_response_bytes = 10485760;
-    /** Seconds for one transfer, and for all transfers of a request together (0: no limit). */
+    /** Seconds for one transfer (at least 1), and for all transfers of a request together (0: no limit). */
     public int $http_timeout = 15;
     public int $max_wall_time = 50;
     /** End a transfer slower than this many bytes per second for this many seconds. */
@@ -178,32 +181,64 @@ final class Options
     /** The defaults, with the changes in custom_config.php and the environment. */
     public static function load(): self
     {
-        $options = new self();
+        $loaded = new self();
+        $defaults = get_object_vars($loaded);
+        // Any object for custom_config.php: one of an earlier version sets options that are gone, and numbers as text.
+        $options = (object)$defaults;
         if (is_file(__DIR__ . '/custom_config.php')) {
             require __DIR__ . '/custom_config.php';
         }
-        $options->readEnvironment();
-        return $options;
-    }
-
-    private function readEnvironment(): void
-    {
-        foreach (get_object_vars($this) as $name => $value) {
+        foreach ($defaults as $name => $default) {
+            $loaded->set($name, $options->{$name} ?? $default);
             $text = getenv("ftr_$name");
-            if ($text === false || (is_array($value) && !in_array($name, ['allowed_hosts', 'allowed_urls', 'blocked_urls'], true))) {
-                continue;
-            }
-            try {
-                $this->{$name} = match (true) { // @phpstan-ignore property.dynamicName (every public property is an option)
-                    is_array($value) => array_values(array_filter(array_map(trim(...), explode(',', $text)), static fn(string $entry) => $entry !== '')),
-                    $text === 'true', $text === 'false' => $text === 'true',
-                    is_numeric($text) => (int)$text,
-                    default => $text,
-                };
-            } catch (TypeError) {
-                error_log("Full-Text RSS: ftr_$name is ignored: \"$text\" is not a value for this option");
+            if ($text !== false && (!is_array($default) || in_array($name, self::TEXT_LISTS, true))) {
+                $loaded->set($name, $text);
             }
         }
+        return $loaded;
+    }
+
+    private function set(string $name, mixed $value): void
+    {
+        $usable = self::read($name, $value);
+        if ($usable === null) {
+            error_log("Full-Text RSS: the option $name cannot have the value that custom_config.php or ftr_$name gives it, which is ignored");
+            return;
+        }
+        $this->{$name} = $usable; // @phpstan-ignore property.dynamicName (every public property is an option)
+    }
+
+    /** $value as the type of the option $name, or null if it cannot be. */
+    private static function read(string $name, mixed $value): mixed
+    {
+        $type = (string)new ReflectionProperty(self::class, $name)->getType();
+        return match (true) {
+            $type === 'array' => self::readList($name, $value),
+            !is_scalar($value) => null,
+            $type === 'string', $name === 'proxy' && !in_array($value, [true, false, 'true', 'false', '1', '0'], true) => (string)$value,
+            $value === 'user' && str_contains($type, '|') => 'user',
+            default => self::readNumberOrBoolean($type, $value),
+        };
+    }
+
+    /** "60" and "yes" are fine, and so is 1 for true, but true is not a number. */
+    private static function readNumberOrBoolean(string $type, bool|int|float|string $value): mixed
+    {
+        $isNumber = str_contains($type, 'int');
+        return $isNumber && is_bool($value) ? null : filter_var($value, $isNumber ? FILTER_VALIDATE_INT : FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+    }
+
+    /** @return ?array<mixed> */
+    private static function readList(string $name, mixed $value): ?array
+    {
+        if (is_string($value) && in_array($name, self::TEXT_LISTS, true)) {
+            return array_values(array_filter(array_map(trim(...), explode(',', $value)), static fn(string $entry) => $entry !== ''));
+        }
+        return match (true) {
+            !is_array($value) => null,
+            $name === 'api_keys' => array_map(strval(...), array_filter($value, is_scalar(...))),
+            default => $value,
+        };
     }
 
     /** An option that can be 'user': its value, or what the request asks for. */
@@ -213,4 +248,4 @@ final class Options
     }
 }
 
-const FTR_VERSION = '3.8';
+const _FF_FTR_VERSION = '3.8'; // the name that a custom_config.php of an earlier version may use

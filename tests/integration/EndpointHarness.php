@@ -75,8 +75,8 @@ trait EndpointHarness
         $rules === null ? @unlink($file) : file_put_contents($file, $rules);
     }
 
-    /** Output of makefulltextfeed.php for ?url=$url plus $params. */
-    private static function render(string $url, array $params = []): string
+    /** Output of an endpoint for ?url=$url plus $params. */
+    private static function render(string $url, array $params = [], string $endpoint = 'makefulltextfeed.php'): string
     {
         $script = tempnam(sys_get_temp_dir(), 'ftr');
         $app = var_export(self::$staged, true);
@@ -88,9 +88,9 @@ require {$app} . '/libraries/SafeHttpUrl.php';
 SafeHttpUrl::\$testAllowedHosts = {$allowed};
 \$_GET = \$_REQUEST = {$query};
 \$_SERVER['HTTP_HOST'] = \$_SERVER['SERVER_NAME'] = 'localhost';
-\$_SERVER['SCRIPT_NAME'] = \$_SERVER['REQUEST_URI'] = '/makefulltextfeed.php';
+\$_SERVER['SCRIPT_NAME'] = \$_SERVER['REQUEST_URI'] = '/{$endpoint}';
 chdir({$app});
-include {$app} . '/makefulltextfeed.php';
+include {$app} . '/{$endpoint}';
 PHP);
         $cmd = escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -d error_reporting=E_ALL -d log_errors=1 -d error_log='
             . escapeshellarg(self::$errorLog) . ' ' . escapeshellarg($script) . ' 2>/dev/null';

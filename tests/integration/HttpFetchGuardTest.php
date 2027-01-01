@@ -251,6 +251,8 @@ final class HttpFetchGuardTest extends TestCase
         $r = self::agent()->get(self::base() . '/echo-accept-encoding.html');
         $this->assertNotNull($r);
         $this->assertStringContainsString('AE=gzip', $r->body);
+        $r = self::agent(rules: [FTR_FIXTURE_HOST => "http_header(Accept-Encoding): identity\n"])->get(self::base() . '/echo-accept-encoding.html');
+        $this->assertStringContainsString('AE=identity', (string)$r?->body, "the site's rules come first");
     }
 
     public function testMetaRefreshInGzippedBodyIsFollowed(): void
@@ -420,5 +422,33 @@ final class HttpFetchGuardTest extends TestCase
     private static function requestsOf(HttpClient $agent): array
     {
         return (array)new ReflectionProperty(HttpClient::class, 'responses')->getValue($agent);
+    }
+
+    /** The size limit is also one for what comes over the network. */
+    public function testGzipThatIsLargerThanItsContentIsAborted(): void
+    {
+        $this->assertNotNull(self::agent()->get(self::base() . '/slow-gzip.html'));
+        $this->assertNull(self::agent(options: ['max_response_bytes' => 16384])->get(self::base() . '/slow-gzip.html'));
+    }
+
+    /** @return array<int, mixed> */
+    private static function curlOptions(?array $proxy): array
+    {
+        $target = ['url' => 'https://example.org/', 'host' => 'example.org', 'port' => 443, 'ip' => '93.184.216.34', 'ips' => ['93.184.216.34']];
+        return new ReflectionMethod(HttpClient::class, 'request')->invoke(self::agent(proxy: $proxy), 'https://example.org/', $target, '')[1];
+    }
+
+    public function testCertificatesAndAddressesAreChecked(): void
+    {
+        foreach ([null, [], ['host' => '']] as $direct) {
+            $options = self::curlOptions($direct);
+            $this->assertTrue($options[CURLOPT_SSL_VERIFYPEER]);
+            $this->assertSame(2, $options[CURLOPT_SSL_VERIFYHOST]);
+            $this->assertSame(CURL_PREREQFUNC_ABORT, $options[CURLOPT_PREREQFUNCTION](curl_init(), '10.0.0.1'));
+            $this->assertArrayNotHasKey(CURLOPT_PROXY, $options);
+        }
+        $options = self::curlOptions(['host' => '127.0.0.1:8888']);
+        $this->assertSame(['127.0.0.1:8888', true, 2], [$options[CURLOPT_PROXY], $options[CURLOPT_SSL_VERIFYPEER], $options[CURLOPT_SSL_VERIFYHOST]]);
+        $this->assertArrayNotHasKey(CURLOPT_PREREQFUNCTION, $options, 'the proxy has another address');
     }
 }

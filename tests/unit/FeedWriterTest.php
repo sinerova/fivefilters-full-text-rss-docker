@@ -3,19 +3,13 @@
 use PHPUnit\Framework\TestCase;
 
 /**
- * Tests the feed output (app/libraries/feedwriter) without the HTTP endpoint.
+ * Tests the feed output (app/libraries/FeedWriter.php) without the HTTP endpoint.
  */
 final class FeedWriterTest extends TestCase
 {
     private static function sample(): FeedWriter
     {
-        $f = new FeedWriter();
-        $f->setTitle('Fix & Feed ü');
-        $f->setDescription('desc <b>x</b>');
-        $f->setLink('https://example.com/');
-        $f->setXsl('css/feed.xsl');
-        $f->setSelf('https://ftr.example/makefulltextfeed.php?url=x&max=2');
-        $f->setAlternate('https://example.com/feed', 'Source URL');
+        $f = new FeedWriter('Fix & Feed ü', 'desc <b>x</b>', 'https://example.com/', 'https://example.com/feed', 'https://ftr.example/makefulltextfeed.php?url=x&max=2');
 
         $i = new FeedItem();
         $i->setTitle('Item ü & one');
@@ -120,7 +114,7 @@ final class FeedWriterTest extends TestCase
     public function testJsonSimpleModeReturnsFirstItemFields(): void
     {
         $f = self::sample();
-        $out = $f->articleDocument();
+        $out = $f->articleDocument(true);
         $doc = json_decode($out, true);
         $this->assertSame('Item ü & one', $doc['title']);
         $this->assertSame('https://example.com/final', $doc['effective_url']);
@@ -172,17 +166,15 @@ final class FeedWriterTest extends TestCase
 
     public function testRssAtomLinksSelfAlternateRelated(): void
     {
-        $f = self::sample();
-        $f->setRelated('https://example.org/subscribe?x=1&y=2', 'Subscribe');
         $dom = new DOMDocument();
-        $dom->loadXML($f->rssDocument());
+        $dom->loadXML(self::sample()->rssDocument());
         $rels = array();
         foreach ($dom->getElementsByTagNameNS('http://www.w3.org/2005/Atom', 'link') as $l) {
             $rels[$l->getAttribute('rel')] = $l->getAttribute('href');
         }
         $this->assertSame('https://ftr.example/makefulltextfeed.php?url=x&max=2', $rels['self']);
         $this->assertSame('https://example.com/feed', $rels['alternate']);
-        $this->assertSame('https://example.org/subscribe?x=1&y=2', $rels['related']);
+        $this->assertStringContainsString('subscribe?feeds=' . rawurlencode($rels['self']) . '&', $rels['related']);
     }
 
     public function testRssIsReadableBySimplePieLikeFreshRss(): void
@@ -217,9 +209,7 @@ final class FeedWriterTest extends TestCase
 
     public function testEmptyFeedStillProducesValidRss(): void
     {
-        $f = new FeedWriter();
-        $f->setTitle('Empty');
-        $f->setLink('https://example.com/');
+        $f = new FeedWriter('Empty', '', 'https://example.com/', '', '');
         $dom = new DOMDocument();
         $this->assertTrue($dom->loadXML($f->rssDocument()));
         $this->assertSame(0, $dom->getElementsByTagName('item')->length);
@@ -227,11 +217,7 @@ final class FeedWriterTest extends TestCase
 
     public function testEmptyChannelTitleDescriptionAndLinkProduceValidRss(): void
     {
-        $f = new FeedWriter();
-        $f->setTitle('');
-        $f->setDescription('');
-        $f->setLink('');
-        $f->setAlternate('', '');
+        $f = new FeedWriter('', '', '', '', '');
         $item = new FeedItem();
         $item->setTitle('');
         $item->setDescription('');
@@ -250,12 +236,7 @@ final class FeedWriterTest extends TestCase
 
     public function testZeroStringChannelAndImageFieldsDoNotCrash(): void
     {
-        $f = new FeedWriter();
-        $f->setTitle('0');
-        $f->setDescription('0');
-        $f->setLink('0');
-        $f->setAlternate('https://example.com/feed.xml', '0');
-        $f->setImage('0', '0', 'https://example.com/logo.png');
+        $f = new FeedWriter('0', '0', '0', 'https://example.com/feed.xml', '', 0, 'https://example.com/logo.png');
 
         $item = new FeedItem();
         $item->setTitle('0');
@@ -278,12 +259,7 @@ final class FeedWriterTest extends TestCase
 
     public function testUnsafeLinkSchemesAreRejectedInRssAndJson(): void
     {
-        $f = new FeedWriter();
-        $f->setTitle('Safe');
-        $f->setDescription('Safe desc');
-        $f->setLink('javascript:alert(1)');
-        $f->setAlternate('data:text/html,<script>alert(1)</script>', 'Source');
-        $f->setRelated('vbscript:msgbox(1)', 'Sub');
+        $f = new FeedWriter('Safe', 'Safe desc', 'javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)', null, 'javascript:alert(3)');
 
         $item = new FeedItem();
         $item->setTitle('Entry');
@@ -314,9 +290,7 @@ final class FeedWriterTest extends TestCase
 
     public function testJsonSubstitutesInvalidUtf8InsteadOfEmptyOutput(): void
     {
-        $fw = new FeedWriter();
-        $fw->setTitle("Bad \xFF UTF-8");
-        $fw->setLink('http://example.com/');
+        $fw = new FeedWriter("Bad \xFF UTF-8", '', 'http://example.com/', '', '');
         $item = new FeedItem();
         $item->setTitle("Item \xC3\x28 Title");
         $item->setDescription("Desc \x80 text");

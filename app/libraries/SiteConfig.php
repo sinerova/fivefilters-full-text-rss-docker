@@ -78,7 +78,9 @@ final class SiteConfig
         $config = new self();
         foreach (explode("\n", $text) as $line) {
             $line = trim($line);
-            if (str_contains($line, ':') && $line[0] !== '#') {
+            if (preg_match('!^(replace_string|http_header)\((.*?)\)\s*:(.*)$!', $line, $m) === 1) {
+                $config->addNamed($m[1], $m[2], trim($m[3]));
+            } elseif (str_contains($line, ':') && $line[0] !== '#') {
                 [$directive, $value] = explode(':', $line, 2);
                 $config->add(trim($directive), trim($value));
             }
@@ -95,8 +97,6 @@ final class SiteConfig
             $this->flags[$directive] = $value === 'yes';
         } elseif ($directive === 'if_page_contains' && $this->all('single_page_link') !== []) {
             $this->conditions[array_last($this->all('single_page_link'))] = $value;
-        } elseif (preg_match('!^(replace_string|http_header)\((.*?)\)$!', $directive, $m) === 1) {
-            $this->addNamed($m[1], $m[2], $value);
         }
     }
 

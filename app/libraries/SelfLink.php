@@ -36,7 +36,7 @@ final readonly class SelfLink
         $link = 'makefulltextfeed.php?url=' . urlencode(str_starts_with($url, 'http://') ? substr($url, 7) : $url);
         $key = $this->request->key;
         if ($key !== null) {
-            $link .= "&key=$key&hash=" . Request::hash($this->options->api_keys[$key], $url);
+            $link .= '&key=' . urlencode((string)$key) . '&hash=' . Request::hash($this->options->api_keys[$key], $url);
         }
         if (is_string($this->query['max'] ?? null)) {
             $link .= '&max=' . (int)$this->query['max'];

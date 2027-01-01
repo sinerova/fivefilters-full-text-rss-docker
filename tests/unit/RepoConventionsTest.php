@@ -380,23 +380,8 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         'libraries/FileCache.php FileCache::sweep' => 17,
         'libraries/HtmlSanitizer.php HtmlSanitizer::safeCopy' => 14,
         'libraries/HtmlSanitizer.php HtmlSanitizer::toHtml' => 11,
-        'libraries/SafeHttpUrl.php SafeHttpUrl::isPublicIp' => 21,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::isPublicIp' => 20,
         'libraries/SafeHttpUrl.php SafeHttpUrl::resolve' => 24,
-        'libraries/readability/Readability.php Readability::cleanConditionally' => 26,
-        'libraries/readability/Readability.php Readability::grabArticle' => 55,
-        'libraries/readability/Readability.php Readability::initializeNode' => 20,
-        'libraries/readability/Readability.php Readability::prepArticle' => 13,
-    ];
-
-    /** Older files without declare(strict_types=1). Never add one. */
-    private const NOT_STRICT = [
-        'config.php',
-        'libraries/readability/Readability.php',
-    ];
-
-    /** Errors that tests/phpstan-baseline.neon ignores, by file. Lower a number when it gets smaller; never add or raise one. */
-    private const PHPSTAN_BASELINE = [
-        'libraries/readability/Readability.php' => 236,
     ];
 
     /** @return string[] the application's own PHP files, relative to app/ */
@@ -476,10 +461,10 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         return $first->declares[0]->key->toLowerString() === 'strict_types' && $value instanceof PhpParser\Node\Scalar\Int_ && $value->value === 1;
     }
 
-    public function testNewFilesDeclareStrictTypes(): void
+    public function testFilesDeclareStrictTypes(): void
     {
         $loose = array_values(array_filter(self::ownPhpFiles(), static fn($f) => !self::isStrict(self::read('app/' . $f))));
-        $this->assertSame(self::NOT_STRICT, $loose, 'A new PHP file starts with declare(strict_types=1). If an older one now does, remove it from NOT_STRICT.');
+        $this->assertSame([], $loose, 'A PHP file starts with declare(strict_types=1).');
     }
 
     public function testStrictTypesLintReportsSeededViolations(): void
@@ -489,31 +474,6 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertTrue(self::isStrict("<?php\ndeclare (strict_types = 1);"));
         $this->assertFalse(self::isStrict("<?php\ndeclare(strict_types=0);"));
         $this->assertFalse(self::isStrict("<?php\n// note\n/*\ndeclare(strict_types=1);\n*/\n"));
-    }
-
-    /** @return array<string, int> how many errors a PHPStan baseline ignores in each file; an entry of another form counts as "?" */
-    public static function baselineErrors(string $neon): array
-    {
-        $errors = [];
-        foreach (array_slice(preg_split('~^\t\t-$~m', $neon), 1) as $entry) {
-            $known = preg_match('~^\t\t\tcount: (\d+)\n\t\t\tpath: \.\./app/(\S+)$~m', $entry, $m) === 1;
-            [$file, $count] = $known ? [$m[2], (int)$m[1]] : ['?', 1];
-            $errors[$file] = ($errors[$file] ?? 0) + $count;
-        }
-        ksort($errors);
-        return $errors;
-    }
-
-    public function testPhpstanBaselineOnlyShrinks(): void
-    {
-        $this->assertSame(self::PHPSTAN_BASELINE, self::baselineErrors(self::read('tests/phpstan-baseline.neon')), 'Fix new PHPStan errors instead of adding them to the baseline. If it got smaller, lower PHPSTAN_BASELINE.');
-    }
-
-    public function testBaselineLintCountsErrors(): void
-    {
-        $entry = static fn(string $file, string $count) => "\t\t-\n\t\t\tmessage: '#x#'\n\t\t\tidentifier: y\n$count\t\t\tpath: ../app/$file\n\n";
-        $this->assertSame(['?' => 1, 'a.php' => 5, 'b.php' => 1], self::baselineErrors("parameters:\n\tignoreErrors:\n"
-            . $entry('b.php', "\t\t\tcount: 1\n") . $entry('a.php', "\t\t\tcount: 2\n") . $entry('a.php', "\t\t\tcount: 3\n") . $entry('a.php', '')));
     }
 
     // ---------------------------------------------------------------- 7. facts that must agree

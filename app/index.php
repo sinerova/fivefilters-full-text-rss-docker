@@ -22,7 +22,7 @@ $limit = $options->max_entries . ($options->api_keys === [] ? '' : ", or $option
 <link rel="stylesheet" href="css/index.css">
 </head>
 <body>
-<h1>Full-Text RSS <?= FTR_VERSION ?> <small>modified version of the software from <a href="https://www.fivefilters.org">FiveFilters.org</a></small></h1>
+<h1>Full-Text RSS <?= _FF_FTR_VERSION ?> <small>modified version of the software from <a href="https://www.fivefilters.org">FiveFilters.org</a></small></h1>
 
 <form action="makefulltextfeed.php">
 <label for="url">Address of a feed or a web page</label>

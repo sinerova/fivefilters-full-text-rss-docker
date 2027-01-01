@@ -31,6 +31,7 @@ final class HttpClient
     /** @var ?array<string, non-empty-list<string>|false> by host */
     private ?array $addresses = [];
     private readonly CurlShareHandle $share;
+    private readonly UrlPolicy $policy;
     private readonly int $maxParallel;
 
     /**
@@ -43,6 +44,7 @@ final class HttpClient
         private readonly ?array $proxy = null,
         private readonly float $deadline = INF,
     ) {
+        $this->policy = new UrlPolicy($options);
         $this->maxParallel = max(1, min(20, $options->max_parallel_requests));
         // Connections and TLS sessions are shared, so that requests to a host reuse its connection. The DNS cache is not:
         // each transfer is pinned to its own checked addresses, and a reused connection is checked against them too.
@@ -51,12 +53,12 @@ final class HttpClient
         curl_share_setopt($this->share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
     }
 
-    /** False if the guard does not let us fetch $url. */
+    /** False if the operator or the guard does not let us fetch $url, which can be where a redirect goes. */
     public function mayFetch(string $url): bool
     {
-        $allowed = SafeHttpUrl::resolve((string)SafeHttpUrl::normalise($url), $this->addresses) !== false;
+        $allowed = $this->policy->allows($url) && SafeHttpUrl::resolve((string)SafeHttpUrl::normalise($url), $this->addresses) !== false;
         if (!$allowed) {
-            Debug::log("Blocked URL (scheme, port, or non-public address): $url");
+            Debug::log("Blocked URL (by the options, or its scheme, port or non-public address): $url");
         }
         return $allowed;
     }
@@ -134,7 +136,8 @@ final class HttpClient
     {
         $options = $this->options;
         $own = $this->configs->forPage($url)->headers;
-        $transfer = new Transfer(array_keys($options->content_type_exc), max(1024, $options->max_response_bytes));
+        $maxBytes = max(1024, $options->max_response_bytes);
+        $transfer = new Transfer(array_keys($options->content_type_exc), $maxBytes);
         $timeout = (int)max(1, min($options->http_timeout, ceil($this->deadline - microtime(true))));
         $curl = [
             CURLOPT_URL => $url,
@@ -142,8 +145,9 @@ final class HttpClient
                 'Cookie' => $own['cookie'] ?? '', // else libcurl sends those that the site set
                 'User-Agent' => $own['user-agent'] ?? $this->userAgent,
                 'Referer' => $own['referer'] ?? $referer, // for picky sites
+                'Accept-Encoding' => $own['accept-encoding'] ?? 'gzip',
             ]),
-            CURLOPT_ENCODING => 'gzip',
+            CURLOPT_ENCODING => 'gzip', // decode it
             CURLOPT_HEADERFUNCTION => $transfer->header(...),
             CURLOPT_WRITEFUNCTION => $transfer->write(...),
             CURLOPT_TIMEOUT => $timeout,
@@ -151,17 +155,19 @@ final class HttpClient
             CURLOPT_LOW_SPEED_LIMIT => max(0, $options->http_low_speed_limit),
             CURLOPT_LOW_SPEED_TIME => max(0, $options->http_low_speed_time),
             CURLOPT_NOPROGRESS => false,
-            CURLOPT_PROGRESSFUNCTION => fn() => (int)$this->isLate(),
+            // $transfer counts the bytes of the decompressed body, this those that come over the network.
+            CURLOPT_PROGRESSFUNCTION => fn(CurlHandle $handle, int $size, int $received): int => (int)($received > $maxBytes || $this->isLate()),
             CURLOPT_FOLLOWLOCATION => false, // each redirect is checked first
             CURLOPT_PROTOCOLS_STR => 'http,https',
             CURLOPT_SSL_VERIFYPEER => true,
             CURLOPT_SSL_VERIFYHOST => 2,
             CURLOPT_SHARE => $this->share,
+            CURLOPT_SUPPRESS_CONNECT_HEADERS => true, // those of a proxy
             CURLOPT_COOKIEFILE => '', // no file: turns on libcurl's cookies
             CURLOPT_RESOLVE => [SafeHttpUrl::formatResolveEntry($target)],
         ];
         // Through a proxy, the connection is to the proxy, which looks up the host again: it must refuse private addresses.
-        $curl += isset($this->proxy['host'])
+        $curl += ($this->proxy['host'] ?? '') !== ''
             ? [CURLOPT_PROXY => $this->proxy['host'], CURLOPT_PROXYUSERPWD => $this->proxy['auth'] ?? null]
             : [CURLOPT_PREREQFUNCTION => self::pinnedAddressCheck($target['ips'])];
         return [$transfer, $curl, isset($own['cookie'])];
@@ -227,7 +233,9 @@ final class HttpClient
             }
             $done = curl_multi_info_read($multi);
             if ($done === false) { // none has finished: wait for the network
-                curl_multi_select($multi);
+                if (curl_multi_select($multi) === -1) {
+                    usleep(1000);
+                }
                 continue;
             }
             /** @var CurlHandle $handle */

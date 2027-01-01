@@ -9,7 +9,7 @@ final class SiteConfigs
     /** @var array<string, ?SiteConfig> by file */
     private array $files = [];
 
-    /** @param array<string, array{hostname: string, head?: bool}> $fingerprints see Options::$fingerprints */
+    /** @param array<string, string|array{hostname: string, head?: bool}> $fingerprints see Options::$fingerprints */
     public function __construct(private readonly string $custom, private readonly string $standard, private readonly array $fingerprints = [])
     {
     }
@@ -20,8 +20,7 @@ final class SiteConfigs
      */
     public function forPage(string $url, string $html = ''): SiteConfig
     {
-        $host = strtolower((string)parse_url($url, PHP_URL_HOST));
-        $config = $this->forHost(str_starts_with($host, 'www.') ? substr($host, 4) : $host) ?? new SiteConfig();
+        $config = $this->forHost((string)parse_url($url, PHP_URL_HOST)) ?? new SiteConfig();
         $software = $this->software($html);
         if ($software !== null) {
             $config = self::merge($config, fn() => $this->forHost($software));
@@ -34,6 +33,7 @@ final class SiteConfigs
     {
         $head = substr($html, 0, 8000);
         foreach ($this->fingerprints as $fingerprint => $rule) {
+            $rule = is_string($rule) ? ['hostname' => $rule] : $rule;
             if (str_contains($rule['head'] ?? false ? $head : $html, $fingerprint)) {
                 Debug::log("Found fingerprint: {$rule['hostname']}");
                 return $rule['hostname'];
@@ -45,6 +45,7 @@ final class SiteConfigs
     /** The rules in <host>.txt, or else in .<parent>.txt, which is for all subdomains. */
     private function forHost(string $host): ?SiteConfig
     {
+        $host = (string)preg_replace('/^(?:www)?\./', '', strtolower($host));
         if (strlen($host) > 200 || preg_match(self::HOST, $host) !== 1) {
             return null;
         }

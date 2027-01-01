@@ -701,7 +701,7 @@ PHP);
         $this->assertStringNotContainsString('https://localhost', $xml, 'untrusted X-Forwarded-Proto must not flip scheme to https');
     }
 
-    /** Request parameters that change the output. Add the parameter here when you add one. */
+    /** Request parameters that change the output, and false for one that this fixture or the config keeps from doing so. Add the parameter here when you add one. */
     public static function outputChangingParameters(): array
     {
         return [
@@ -709,13 +709,15 @@ PHP);
             'content=text80' => [['content' => 'text80']],
             'images=0' => [['images' => '0']],
             'summary=1' => [['summary' => '1']],
-            'xss=0' => [['xss' => '0']],
+            'xss=0' => [['xss' => '0'], false],
             'format=json' => [['format' => 'json']],
-            'format=simplejson' => [['format' => 'simplejson']],
+            'format=simplejson' => [['format' => 'simplejson'], false],
             'use_extracted_title=1' => [['use_extracted_title' => '1']],
             'lang=0' => [['lang' => '0']],
             'exc=1' => [['exc' => '1']],
             'max=1' => [['max' => '1']],
+            'links=footnotes' => [['links' => 'footnotes']],
+            'use_effective_url=1' => [['use_effective_url' => '1']],
         ];
     }
 
@@ -727,7 +729,6 @@ PHP);
     private const OTHER_PARAMETERS = [
         'url' => 'in the cache id', 'key' => 'key_index is in the cache id', 'hash' => 'key_index', 'key_redirect' => 'key_index',
         'accept' => 'in the cache id', 'html' => 'sets accept',
-        'use_effective_url' => 'in the cache id', 'links' => 'in the cache id; no fixture has anchors, so the cache test cannot see it',
         'l' => 'alias of lang', 'inputhtml' => 'disables the cache', 'debug' => 'debug output',
         'proxy' => 'changes the fetch route only',
     ];
@@ -744,15 +745,17 @@ PHP);
 
     /** A response cached for one set of parameters must never be served for another (stale or wrong output). */
     #[\PHPUnit\Framework\Attributes\DataProvider('outputChangingParameters')]
-    public function testCachedResponseIsNeverServedForDifferentParameters(array $params): void
+    public function testCachedResponseIsNeverServedForDifferentParameters(array $params, bool $changes = true): void
     {
-        self::render(self::featuresUrl());                      // warms the cache with the default variant
-        $afterWarmCache = self::render(self::featuresUrl(), $params);
+        $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/parameters-feed.xml';
+        $default = self::render($url);                          // warms the cache with the default variant
+        $afterWarmCache = self::render($url, $params);
         self::clearStagedCache();
-        $fresh = self::render(self::featuresUrl(), $params);
-        // The self and subscribe links echo the request URL, so parameters the config ignores (xss=0 with a fixed xss_filter) differ there only.
+        $fresh = self::render($url, $params);
+        $this->assertSame($fresh, $afterWarmCache, 'The cache id must include every parameter that changes the output.');
+        // The self and subscribe links echo the request URL, so all parameters differ there.
         $withoutSelfLinks = static fn(string $out): string => preg_replace('~<atom:link [^>]*rel="(self|related)"[^>]*></atom:link>\R?~', '', $out);
-        $this->assertSame($withoutSelfLinks($fresh), $withoutSelfLinks($afterWarmCache), 'The cache id must include every parameter that changes the output.');
+        $this->assertSame($changes, $withoutSelfLinks($default) !== $withoutSelfLinks($fresh), 'The fixture must show what the parameter does.');
     }
 
     public function testEndpointRssIsReadableBySimplePie(): void

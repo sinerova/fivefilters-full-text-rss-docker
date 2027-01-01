@@ -154,6 +154,53 @@ switch ($path) {
         echo '<html><body>gone</body></html>';
         return true;
 
+    case '/parameters-feed.xml':
+        // For testCachedResponseIsNeverServedForDifferentParameters(): each parameter of the application changes the result.
+        header('Content-Type: application/rss+xml; charset=utf-8');
+        $base = 'http://' . $_SERVER['HTTP_HOST'];
+        echo "<rss version=\"2.0\"><channel><title>Parameters</title><link>$base/</link>"
+            . "<item><title>Title in the feed</title><link>$base/parameters-redirect</link></item>"
+            . "<item><title>Not there</title><link>$base/gone.html</link></item></channel></rss>";
+        return true;
+
+    case '/parameters-redirect':
+        header('Location: /parameters.html');
+        return true;
+
+    case '/parameters.html':
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="en"><head><title>Title of the page itself</title></head><body><article>'
+            . str_repeat('<p>A paragraph of the article, with a <a href="/other.html">link to another page</a>, several commas, and enough words.</p>', 4)
+            . '<p><img src="a.jpg" alt=""></p></article></body></html>';
+        return true;
+
+    case '/to-other-host':
+        // For CompatibilityTest.php: the same server under another name.
+        header('Location: http://localhost:' . $_SERVER['SERVER_PORT'] . $_GET['path']);
+        return true;
+
+    case '/slow-gzip.html':
+        // A page that is small, but not as it is sent: many empty blocks.
+        header('Content-Type: text/html; charset=utf-8');
+        header('Content-Encoding: gzip');
+        $gzip = deflate_init(ZLIB_ENCODING_GZIP);
+        echo deflate_add($gzip, '<p>small</p>', ZLIB_NO_FLUSH);
+        for ($i = 0; $i < 8000; $i++) {
+            echo deflate_add($gzip, '', ZLIB_FULL_FLUSH), $i % 2 === 0 ? deflate_add($gzip, ' ', ZLIB_FULL_FLUSH) : '';
+        }
+        echo deflate_add($gzip, '', ZLIB_FINISH);
+        return true;
+
+    case '/picture.png':
+        header('Content-Type: image/png');
+        return true;
+
+    case '/given-feed.xml':
+        // For CompatibilityTest.php.
+        header('Content-Type: application/rss+xml; charset=utf-8');
+        echo '<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Given</title><link>http://example.org/</link>' . $_GET['items'] . '</channel></rss>';
+        return true;
+
     case '/identifier-feed.xml':
         header('Content-Type: application/rss+xml; charset=utf-8');
         readfile(__DIR__ . '/identifier-feed.xml');

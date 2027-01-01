@@ -15,39 +15,26 @@ final class FeedBuilder
         private readonly HttpClient $http,
         private readonly Pages $pages,
         private readonly ContentExtractor $extractor,
-        private readonly UrlPolicy $policy,
     ) {
     }
 
-    /** True if nothing was fetched: the site may be down for a moment. */
-    public function hasFailed(): bool
+    /** True if no page was fetched, or the page has no article: the site may be down for a moment. A feed can be empty. */
+    public function hasFailed(Channel $channel): bool
     {
-        return $this->fetched === 0 && ($this->failed > 0 || $this->written === 0);
+        return ($this->fetched === 0 && $this->failed > 0) || ($channel->isPage && $this->written === 0);
     }
 
     public function build(Channel $channel, string $selfLink): FeedWriter
     {
-        $feed = new FeedWriter();
-        $feed->setTitle($channel->title);
-        $feed->setDescription($channel->description);
-        $feed->setXsl('css/feed.xsl'); // for browsers
-        if ($channel->ttl !== null) {
-            $feed->setTtl($channel->ttl);
-        }
-        $feed->setSelf($selfLink);
-        $feed->setAlternate($this->request->url, 'Source URL');
-        $feed->setRelated('http://www.subtome.com/#/subscribe?feeds=' . urlencode($selfLink) . '&back=' . urlencode($selfLink), 'Subscribe to feed');
-        $feed->setLink($channel->link);
-        $feed->setImage($channel->title, $channel->link, (string)$channel->image);
-
-        $allowed = array_filter($channel->entries, fn(Entry $entry) => $entry->url === '' || $this->policy->allows($entry->url));
+        $feed = new FeedWriter($channel->title, $channel->description, $channel->link, $this->request->url, $selfLink, $channel->ttl, (string)$channel->image);
+        $writer = new ItemWriter($this->options, $this->request, $channel);
         if ($this->request->html === null) {
             Debug::log('Fetching feed items');
-            $this->http->fetchAll(array_values(array_filter(array_map(static fn(Entry $entry) => $entry->url, $allowed), static fn(string $url) => $url !== '')));
+            $this->http->fetchAll(array_values(array_filter(array_map(static fn(Entry $entry) => $entry->url, $channel->entries), static fn(string $url) => $url !== '')));
         }
         foreach ($channel->entries as $i => $entry) {
             Debug::log('Processing feed item ' . ($i + 1) . ": $entry->permalink");
-            $item = $this->item($channel, $entry, isset($allowed[$i]), $feed);
+            $item = $this->item($channel, $entry, $feed, $writer);
             if ($item !== null) {
                 $feed->addItem($item);
                 $this->written++;
@@ -57,9 +44,9 @@ final class FeedBuilder
     }
 
     /** The item for the new feed, or null to leave it out. */
-    private function item(Channel $channel, Entry $entry, bool $isAllowed, FeedWriter $feed): ?FeedItem
+    private function item(Channel $channel, Entry $entry, FeedWriter $feed, ItemWriter $writer): ?FeedItem
     {
-        $page = $isAllowed ? $this->page($entry) : NoPage::Failed;
+        $page = $this->page($entry);
         $article = $page instanceof HtmlPage ? $this->extract($page) : null;
         $isUnwanted = $page === NoPage::Excluded || $this->isUnwantedAd($article, $channel);
         $content = $isUnwanted ? null : $this->content($entry, $page, $article);
@@ -68,9 +55,9 @@ final class FeedBuilder
         }
         $title = Channel::plain($page instanceof MediaFile ? $page->name : ($article?->body === null ? '' : $article->title));
         if ($channel->isPage && $page !== NoPage::Failed) {
-            $feed->setTitle($title);
+            $feed->title = $title;
         }
-        return new ItemWriter($this->options, $this->request, $channel)->write($entry, $page, $article, $content, $title);
+        return $writer->write($entry, $page, $article, $content, $title);
     }
 
     private function page(Entry $entry): HtmlPage|MediaFile|NoPage
@@ -104,11 +91,10 @@ final class FeedBuilder
     private function extract(HtmlPage $page): Article
     {
         Debug::log('Attempting to extract content');
-        $article = $this->extractor->extract($page->html, $page->url);
         if ($this->request->debug === DebugOutput::ParsedHtml) {
-            throw new Refused(HtmlSanitizer::toHtml($article->readability->dom, false, true));
+            throw new Refused(HtmlSanitizer::toHtml($this->extractor->read($page->html, $page->url)->dom, false, true));
         }
-        return $article;
+        return $this->extractor->extract($page->html, $page->url);
     }
 
     private function articleContent(Article $article, Dom\Element $body, HtmlPage $page): ArticleContent

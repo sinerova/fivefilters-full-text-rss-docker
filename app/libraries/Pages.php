@@ -43,29 +43,34 @@ final readonly class Pages
         private HttpClient $http,
         private ContentExtractor $extractor,
         private SiteConfigs $configs,
-        private UrlPolicy $policy,
     ) {
     }
 
     /** What is at $entry's address, or the whole article if the page links to it (single_page_link). */
     public function of(Entry $entry): HtmlPage|MediaFile|NoPage
     {
-        if ($this->request->html !== null) {
-            return new HtmlPage($entry->url, 'text/html', $this->clean($this->request->html), true);
-        }
-        $response = $entry->url === '' ? null : $this->http->get($entry->url);
+        $response = $this->response($entry);
         if ($response === null || !$response->isOk()) {
             return NoPage::Failed;
         }
-        $page = $this->read($response, false);
+        $page = $this->read($response, $this->request->html !== null);
         if (!$page instanceof HtmlPage) {
             return $page;
         }
         if ($this->request->debug === DebugOutput::RawHtml) {
             throw new Refused("$response->headers\n$page->html");
         }
-        $whole = $this->options->singlepage ? $this->wholeArticle($entry, $page) : null;
+        $whole = $this->options->singlepage && !$page->isWhole ? $this->wholeArticle($entry, $page) : null;
         return $whole === null ? $page : $this->read($whole, true);
+    }
+
+    private function response(Entry $entry): ?Response
+    {
+        return match (true) {
+            $this->request->html !== null => new Response($entry->url, 200, "Content-Type: text/html; charset=utf-8\r\n", $this->request->html),
+            $entry->url === '' => null,
+            default => $this->http->get($entry->url),
+        };
     }
 
     private function read(Response $response, bool $isWhole): HtmlPage|MediaFile|NoPage
@@ -73,7 +78,7 @@ final readonly class Pages
         $mime = $response->mime();
         $rule = $this->mimeRule($mime);
         return match (true) {
-            !$this->policy->allows($response->url), ($rule['action'] ?? '') === 'exclude' => NoPage::Excluded,
+            ($rule['action'] ?? '') === 'exclude' => NoPage::Excluded,
             $rule !== null && $mime !== null => new MediaFile($response->url, $mime, $rule['name']),
             default => new HtmlPage($response->url, $mime, $this->clean(Charset::toUtf8($response->body, $response->headers)), $isWhole),
         };
@@ -142,11 +147,7 @@ final readonly class Pages
     /** A page that another one links to. */
     private function fetch(string $url, ?string $referer = null): ?Response
     {
-        $response = match (true) {
-            !$this->policy->allows($url) => null,
-            $referer === null => $this->http->get($url),
-            default => $this->http->get($url, referer: $referer),
-        };
-        return $response !== null && $response->isOk() && $this->policy->allows($response->url) ? $response : null;
+        $response = $referer === null ? $this->http->get($url) : $this->http->get($url, referer: $referer);
+        return $response?->isOk() === true ? $response : null;
     }
 }

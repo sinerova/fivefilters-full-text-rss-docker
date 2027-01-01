@@ -23,8 +23,8 @@ final readonly class Request
         /** False: for the feed endpoint. True: for extract.php, which answers with one article. */
         public bool $isArticle,
         public DebugOutput $debug,
-        /** The number of the access key, if the request has a valid one. */
-        public ?int $key,
+        /** The number (or name) of the access key in the options, if the request has a valid one. */
+        public int|string|null $key,
         /** The request has the key itself, which must not stay in the address of a feed. */
         public bool $showsKey,
         public Accept $accept,
@@ -127,11 +127,11 @@ final readonly class Request
     }
 
     /** @param array<string> $q */
-    private static function keyByHash(Options $options, string $url, array $q): ?int
+    private static function keyByHash(Options $options, string $url, array $q): ?string
     {
-        $key = (int)($q['key'] ?? 0);
+        $key = $q['key'] ?? '';
         $secret = $options->api_keys[$key] ?? '';
-        return $secret !== '' && isset($q['key'], $q['hash']) && hash_equals(self::hash($secret, $url), $q['hash']) ? $key : null;
+        return $secret !== '' && isset($q['hash']) && hash_equals(self::hash($secret, $url), $q['hash']) ? $key : null;
     }
 
     /** What proves that a link to the feed was made with the access key $secret. */

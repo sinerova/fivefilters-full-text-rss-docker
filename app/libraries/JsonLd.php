@@ -112,7 +112,7 @@ final class JsonLd
 
     private static function time(mixed $value): ?int
     {
-        $time = is_string($value) && strlen($value) <= 64 ? strtotime(trim($value)) : false;
+        $time = is_string($value) && strlen($value) <= 64 ? strtotime(trim($value, "; \t\n\r")) : false;
         return $time === false || $time <= 0 ? null : $time;
     }
 

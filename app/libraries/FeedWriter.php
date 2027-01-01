@@ -24,66 +24,21 @@ final class FeedWriter
 
     /** @var list<FeedItem> */
     private array $items = [];
-    private string $title = '';
-    private string $description = '';
-    private string $link = '';
-    private ?int $ttl = null;
-    /** @var array{title: string, link: string, url: string} */
-    private array $image = ['title' => '', 'link' => '', 'url' => ''];
-    private string $xsl = '';
-    /** @var array<string, array<string, string>> attributes of the atom:link elements, by rel */
-    private array $links = ['self' => [], 'alternate' => [], 'related' => []];
 
-    public function setTitle(string $title): void
-    {
-        $this->title = $title;
-    }
-
-    public function setDescription(string $description): void
-    {
-        $this->description = $description;
-    }
-
-    public function setLink(string $link): void
-    {
-        $this->link = Urls::http($link);
-    }
-
-    public function setTtl(int $ttl): void
-    {
-        $this->ttl = $ttl;
-    }
-
-    public function setImage(string $title, string $link, string $url): void
-    {
-        $this->image = ['title' => $title, 'link' => Urls::http($link), 'url' => Urls::http($url)];
-    }
-
-    public function setXsl(string $xsl): void
-    {
-        $this->xsl = $xsl;
-    }
-
-    public function setSelf(string $url): void
-    {
-        $this->setAtomLink('self', $url, ['type' => 'application/rss+xml']);
-    }
-
-    public function setAlternate(string $url, string $title): void
-    {
-        $this->setAtomLink('alternate', $url, $title === '' ? [] : ['title' => $title]);
-    }
-
-    public function setRelated(string $url, string $title): void
-    {
-        $this->setAtomLink('related', $url, $title === '' ? [] : ['title' => $title]);
-    }
-
-    /** @param array<string, string> $attributes */
-    private function setAtomLink(string $rel, string $url, array $attributes): void
-    {
-        $href = Urls::http($url);
-        $this->links[$rel] = $href === '' ? [] : ['href' => $href, 'rel' => $rel] + $attributes;
+    /**
+     * @param string $source the address of the original feed or page
+     * @param string $self the address of this feed
+     * @param string $image the address of the channel's image
+     */
+    public function __construct(
+        public string $title,
+        private readonly string $description,
+        private readonly string $link,
+        private readonly string $source,
+        private readonly string $self,
+        private readonly ?int $ttl = null,
+        private readonly string $image = '',
+    ) {
     }
 
     public function addItem(FeedItem $item): void
@@ -121,19 +76,28 @@ final class FeedWriter
     private function channel(): array
     {
         $title = self::first($this->title, 'RSS2 Feed');
-        $link = self::first($this->link, $this->links['alternate']['href'] ?? '', 'http://localhost/');
-        $channel = ['title' => $title, 'link' => $link, 'description' => self::first($this->description, $title)];
-        if ($this->ttl !== null) {
-            $channel['ttl'] = $this->ttl;
+        $link = self::first(Urls::http($this->link), Urls::http($this->source), 'http://localhost/');
+        $image = Urls::http($this->image);
+        return ['title' => $title, 'link' => $link, 'description' => self::first($this->description, $title)]
+            + ($this->ttl === null ? [] : ['ttl' => $this->ttl])
+            + ($image === '' ? [] : ['image' => ['title' => $title, 'link' => $link, 'url' => $image]]);
+    }
+
+    /** The atom:link elements: this feed, the original, and a page to subscribe at. */
+    private function links(): string
+    {
+        $self = urlencode($this->self);
+        $links = [
+            [$this->self, 'self', ['type' => 'application/rss+xml']],
+            [$this->source, 'alternate', ['title' => 'Source URL']],
+            ["http://www.subtome.com/#/subscribe?feeds=$self&back=$self", 'related', ['title' => 'Subscribe to feed']],
+        ];
+        $xml = '';
+        foreach ($links as [$url, $rel, $attributes]) {
+            $href = Urls::http($url);
+            $xml .= $href === '' ? '' : self::node('atom:link', '', ['href' => $href, 'rel' => $rel] + $attributes);
         }
-        if ($this->image['url'] !== '') {
-            $channel['image'] = [
-                'title' => self::first($this->image['title'], $title),
-                'link' => self::first($this->image['link'], $link),
-                'url' => $this->image['url'],
-            ];
-        }
-        return $channel;
+        return $xml;
     }
 
     /** The first of $texts that is not empty ("0" is not). */
@@ -144,19 +108,14 @@ final class FeedWriter
 
     public function rssDocument(): string
     {
-        $xml = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n";
-        if ($this->xsl !== '') {
-            $xml .= '<?xml-stylesheet type="text/xsl" href="' . self::escape($this->xsl) . "\"?>\n";
-        }
+        $xml = "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\n<?xml-stylesheet type=\"text/xsl\" href=\"css/feed.xsl\"?>\n"; // for browsers
         $xml .= '<rss version="2.0" ' . self::NAMESPACES . ">\n<channel>\n";
         foreach ($this->channel() as $name => $value) {
             $xml .= is_array($value)
                 ? "<$name>" . implode('', array_map(self::node(...), array_keys($value), $value)) . "</$name>\n"
                 : self::node($name, $value);
         }
-        foreach (array_filter($this->links) as $attributes) {
-            $xml .= self::node('atom:link', '', $attributes);
-        }
+        $xml .= $this->links();
         foreach ($this->items as $item) {
             $xml .= $item->buildRss();
         }
@@ -174,18 +133,23 @@ final class FeedWriter
         return self::json(['rss' => ['@attributes' => ['version' => '2.0'], 'channel' => $channel]]);
     }
 
-    /** The JSON of extract.php: fields of the first item only. */
-    public function articleDocument(): string
+    /**
+     * The JSON of extract.php: fields of the first item only.
+     *
+     * @param bool $hasExcerpt the item's description is an excerpt, and the content, if any, is in content:encoded
+     */
+    public function articleDocument(bool $hasExcerpt): string
     {
         $item = isset($this->items[0]) ? $this->items[0]->buildJson() : [];
         $simple = array_map(static fn(?string $element) => $item[$element ?? ''] ?? null, self::SIMPLE_JSON);
         $url = $simple['effective_url'];
         $simple['domain'] = preg_replace('/^www\./', '', strtolower((string)parse_url(is_string($url) ? $url : '', PHP_URL_HOST)));
-        $content = $item['content_encoded'] ?? null;
-        if (is_string($content)) {
-            $simple['excerpt'] = $simple['content'];
-            $simple['content'] = $content;
-            $simple['word_count'] = count((array)preg_split('!\s+!', strip_tags($content), -1, PREG_SPLIT_NO_EMPTY));
+        if ($hasExcerpt) {
+            $simple['excerpt'] = $item['description'] ?? null;
+            $simple['content'] = $item['content_encoded'] ?? null;
+        }
+        if (is_string($simple['content'])) {
+            $simple['word_count'] = count((array)preg_split('!\s+!', strip_tags($simple['content']), -1, PREG_SPLIT_NO_EMPTY));
         }
         $date = $item['pubDate'] ?? null;
         if (is_string($date)) {

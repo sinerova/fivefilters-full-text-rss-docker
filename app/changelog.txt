@@ -13,15 +13,21 @@ Unreleased (2027-01-01)
  - Removed: the admin area (/admin/) with its rule editor, login, sessions and CodeMirror, the admin_credentials option and FTR_ADMIN_PASSWORD (which now has no effect). Edit your site rules as files in site_config/custom (./custom with the compose file), which the service now only reads
  - Removed: JSONP (callback, allow_jsonp), site rules in the request (siteconfig, user_submitted_config), the libxml parser and the choice of a parser (parser, default_parser, allowed_parsers, allow_parser_override, "parser:" in site rules), and the special treatment of "#!" addresses and <meta name="fragment">. Requests and a custom_config.php that still have them work, and they have no effect
  - Web page: index.php is a plain form without scripts (jQuery and Bootstrap are removed, and so is the bookmarklet). The parameters are described in docs/CONFIGURATION.md. A custom_index.php made from an earlier index.php has to be made again
- - Configuration: app/config.php declares every option with its type and the value the image runs with. The image has no custom_config.php of its own any more; one that you mount works as before. An ftr_ variable with a value of the wrong type is ignored, with a message in the log
- - Code: everything except Readability, Text_LanguageDetect and SimplePie is rewritten with strict types, one class per file in app/libraries/
- - Extraction: a date followed by ";" is read wherever it is, <base href> counts also on pages without an obvious article, and an author rule that finds only blank text no longer gives an empty author. JSON-LD is also read if its type has a parameter (application/ld+json; charset=utf-8)
+ - Configuration: app/config.php declares every option with its type and the value the image runs with. The image has no custom_config.php of its own any more; one that you mount works as before. An ftr_ variable or a line in custom_config.php with a value that the option cannot have is ignored, with a message in the log. ftr_caching=no means off (it meant on)
+ - Code: everything except Text_LanguageDetect and SimplePie is rewritten with strict types, in app/libraries/. custom_init.php runs before the request is read, so variables such as $url are not there any more
+ - Extraction: a date followed by ";" is read wherever it is, <base href> counts also on pages without an obvious article, and an author rule that finds only blank text no longer gives an empty author. JSON-LD is also read if its type has a parameter (application/ld+json; charset=utf-8). An excerpt is no longer empty if the article has only one paragraph, or none, and has no text of styles in it. Blank authors in a feed are left out
+ - Site rules: replace_string(find) works if what it finds has a colon in it, as in 14 rules of 7 bundled files, which had no effect
+ - extract.php: lang=0, 1 and 3 work (the language was always guessed if the page did not declare it), and content=0 gives the excerpt as excerpt, not as content
+ - Feeds: what begins like a web page is not read as a feed first, which for some pages took more memory than PHP may use. A feed that is sent with a status from 201 to 206 is read
+ - Security: allowed_hosts, allowed_urls and blocked_urls also apply to each redirect. A feed or page on an allowed site could send the service to another one: the feed was shown, and the page was requested and then left out. Such an item is now like any other that cannot be fetched
+ - Fetching: the address of a page is requested as it was given (with %3A, for example), and once, not twice
  - Fetching: a PDF, image, audio or video that an item only links to is requested once, and the connection closed after the headers, in place of a HEAD request
- - Debug output: a debug request no longer reads or writes the cache
+ - Debug output: a debug request no longer reads or writes the cache, and debug=parsedhtml shows the page before the article is taken out of it
+ - Cache: a cached feed names the address that was asked for, also if only the parameters are written in another way (max=10 or none)
  - Debug output: off by default, also in a custom_config.php that does not set it, and no longer tied to the admin login. Turn it on with debug=true (ftr_debug=true); 'admin' in an older custom_config.php means off
  - Maintenance: RSS 2.0 is written by the application (the bundled mibe/FeedWriter, GPL-3.0, is removed), requests run on curl_multi directly (Rolling Curl, Apache-2.0, is removed), and libcurl keeps the cookies of a redirect chain (CookieJar is removed), also for a <meta> refresh and a second request of a page. RSS output is the same, except that the namespaces of the feed are always declared
  - Feeds: SimplePie gets the text of the feed and never opens a connection or a file (CVE-2026-111234 needs it to fetch).
- - Tests: PHPStan at its strictest level, and limits on complexity and untyped files that older code may only get closer to
+ - Tests: PHPStan at its strictest level without exceptions for old code, strict types in every file, and a limit on complexity
 
 2026.12.1 (2026-12-21)
  - Versions: releases are named YYYY.M.N from now on. Earlier image tags stay available under their own names
@@ -360,4 +366,4 @@ Unreleased (2027-01-01)
  - Better support for different character-encodings
  - Auto-cleanup of cache files
  - Very basic option for load distribution (if you're planning on installing the code on multiple servers)
- - Separate config file (see config-sample.php) 
+ - Separate config file (see config-sample.php) 

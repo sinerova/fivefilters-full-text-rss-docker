@@ -2,8 +2,8 @@
 
 Every option, with its default and what it does, is in [`app/config.php`](../app/config.php). The defaults are what the image runs with. Change an option in one of two ways:
 
-- **Environment:** `ftr_<option>` in `compose.yml`, such as `ftr_max_entries: 5`. `true` and `false` are booleans. Of the lists, only the three below can be set this way, separated by commas. A value of the wrong type is ignored, and a message goes to the container log.
-- **File:** mount a `custom_config.php` at `/var/www/html/custom_config.php`, readable by any user. It needs only the options you change. The environment comes before it.
+- **Environment:** `ftr_<option>` in `compose.yml`, such as `ftr_default_entries: 20`. For an option that is on or off, use `true` or `false`. Of the lists, only the three below can be set this way, separated by commas.
+- **File:** mount a `custom_config.php` at `/var/www/html/custom_config.php`, readable by any user. It needs only the options you change. The environment wins over it.
 
 ```php
 <?php
@@ -11,13 +11,15 @@ $options->max_entries = 50;
 $options->api_keys = [1 => 'a long random key'];
 ```
 
-A `custom_config.php` of an earlier version works as it is. Options that no longer exist have no effect.
+In both, a value that an option cannot have is ignored, and a message goes to the container log. A `custom_config.php` of an earlier version works as it is. Options that no longer exist have no effect.
+
+For your own code there is `custom_init.php`, in the same folder. It runs before the request is read and can change `$options`. The variables that it could use in earlier versions, such as `$url`, are gone: use `$_GET`.
 
 ## Hosts
 
 | Option | Meaning |
 | --- | --- |
-| `allowed_hosts` | Only these hosts (and their subdomains) are accepted, for feed URLs and for item URLs inside feeds. Example: `example.com,example.org`. Empty means any public host. |
+| `allowed_hosts` | Only these hosts (and their subdomains) are accepted, for feed URLs, for item URLs inside feeds, and for what they redirect to. Example: `example.com,example.org`. Empty means any public host. |
 | `blocked_urls` | URLs containing any of these strings are refused (ignored when `allowed_hosts` is set). |
 | `allowed_urls` | Deprecated substring version of `allowed_hosts`. `http://evil.net/?example.com` passes an `example.com` entry here, so prefer `allowed_hosts`. |
 
@@ -51,14 +53,14 @@ strip: //div[@class='newsletter']
 | Parameter | Values | Effect |
 | --- | --- | --- |
 | `url` | address | A feed or a web page. `http://` can be left out, and `sec://` is short for `https://`. |
-| `content` | HTML unless given | `0`: leave the content out. `text`: plain text, wrapped at 70 characters, or at any width from 20 to 500 (`text100`). In RSS the text is HTML-escaped (`&` becomes `&amp;`, `<` becomes `&lt;`), because an RSS description is HTML and readers render it; line breaks show only in readers that keep them. In JSON it is raw. `1` and `html5` are accepted and ignored. |
+| `content` | HTML unless given | `0`: leave the content out. (`extract.php` still gives the excerpt.) `text`: plain text, wrapped at 70 characters, or at any width from 20 to 500 (`text100`). In RSS the text is HTML-escaped (`&` becomes `&amp;`, `<` becomes `&lt;`), because an RSS description is HTML and readers render it; line breaks show only in readers that keep them. In JSON it is raw. `1` and `html5` are accepted and ignored. |
 | `links` | `preserve` (default), `footnotes`, `remove` | Keep links, list them at the end of the article, or keep only their text. |
 | `images` | `1` (default), `0` | `0`: remove images (`img`, `picture`, `figure`, `figcaption`). |
 | `lang` | `0`, `1` (default), `2`, `3` | Language of each article: none, the one the page or feed declares, a guess if they declare none, or always a guess. It is given as `dc:language`, and as `language` by `extract.php`, where the default is `2`. |
 | `xss` | `1`, `0` | Only if the `xss_filter` option is `'user'`: turn the filter on or off. |
 | `proxy` | `1`, `0`, a name | Only if `proxy_servers` are set: a random one, none, or the one with this name. |
 | `key` | access key | For the limits of `max_entries_with_key`, or if `key_required` is set. `makefulltextfeed.php` redirects to an address with the key's number and a `hash` in its place, so that the key is not in the address you subscribe to. To make that address yourself: `&key=<number>&hash=<SHA-1 of the key followed by the URL>`. `key_redirect=0` turns the redirect off. |
-| `debug` | no value, `rawhtml`, `parsedhtml` | Only if the `debug` option is on: show each step, and the page as it was received or as it was parsed. |
+| `debug` | no value, `rawhtml`, `parsedhtml` | Only if the `debug` option is on: show each step, and the page as it was received, or as the site's rules find it: parsed, after their string replacements. |
 
 Only for `makefulltextfeed.php`:
 
@@ -84,7 +86,7 @@ Example requests: [calls.http](calls.http).
 
 ## Limits and timeouts
 
-- `max=` limits the number of items in a feed. It is capped by `max_entries` (25), and `default_entries` is 10. Raise these if you need more, knowing that each item costs one or more outbound fetches.
+- `max=` limits the number of items in a feed. It is capped by `max_entries` (25). Without it, a feed has `default_entries` (10) items. Raise these if you need more, knowing that each item costs one or more outbound fetches.
 - Multipage articles stop after `max_multipage` (10) pages.
 - Each download, of a feed or an article, has a 15-second timeout (`http_timeout`).
 - All the fetches for one request share a wall-clock budget, `max_wall_time` (50 seconds): once it is spent, fetches in progress are aborted and no new ones start.
