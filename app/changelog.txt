@@ -12,7 +12,7 @@ after the year, the month and the number of the release in that month.
 Unreleased (2027-01-01)
  - Removed: the admin area (/admin/) with its rule editor, login, sessions and CodeMirror, the admin_credentials option and FTR_ADMIN_PASSWORD (which now has no effect). Edit your site rules as files in site_config/custom (./custom with the compose file), which the service now only reads
  - Debug output: off by default, also in a custom_config.php that does not set it, and no longer tied to the admin login. Turn it on with debug=true (ftr_debug=true); 'admin' in an older custom_config.php means off
- - Maintenance: RSS 2.0 is written by the application (the bundled mibe/FeedWriter, GPL-3.0, is removed), requests run on curl_multi directly (Rolling Curl, Apache-2.0, is removed), and libcurl keeps the cookies of a redirect chain (CookieJar is removed). RSS output is the same, except that the namespaces of the feed are always declared
+ - Maintenance: RSS 2.0 is written by the application (the bundled mibe/FeedWriter, GPL-3.0, is removed), requests run on curl_multi directly (Rolling Curl, Apache-2.0, is removed), and libcurl keeps the cookies of a redirect chain (CookieJar is removed), also for a <meta> refresh and a second request of a page. RSS output is the same, except that the namespaces of the feed are always declared
  - Feeds: SimplePie gets the text of the feed and never opens a connection or a file (CVE-2026-111234 needs it to fetch).
  - Tests: PHPStan at its strictest level, and limits on complexity and untyped files that older code may only get closer to
 

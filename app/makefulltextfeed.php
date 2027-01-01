@@ -489,7 +489,7 @@ if ($options->caching) {
 		'key_index' => ($valid_key) ? (string)$key_index : null, // the feed's self link has the index and its hash
 		'accept' => (string)$accept,
 		'links' => (string)$links,
-		'images' => (bool)$images,
+		'images' => $images,
 		'favour_feed_titles' => (bool)$favour_feed_titles,
 		'content' => (bool)$options->content,
 		'text_width' => $content_text_width,
@@ -613,26 +613,11 @@ if ($accept !== 'html') {
 		$http->forget($url);
 		$response = $http->get($url);
 	}
-	$feed = new \SimplePie\SimplePie();
-	// Registry calls replace set_file_class()/set_sanitize_class(), deprecated since SimplePie 1.3
-	// (they raise E_USER_DEPRECATED). The third argument keeps the legacy-class behaviour.
-	$feed->get_registry()->register(\SimplePie\Sanitize::class, 'DisableSimplePieSanitize', true);
-	// need to assign this manually it seems
-	$feed->sanitize = new DisableSimplePieSanitize();
-	$feed->enable_cache(false);
-	$feed->set_stupidly_fast(true);
-	$feed->enable_order_by_date(false); // we don't want to do anything to the feed
-	$feed->set_url_replacements(array());
-	// SimplePie gets the text only, so it never opens a connection or a file.
-	$result = false;
+	$feed = null;
 	if ($response !== false && ($response['status_code'] === 200 || $response['status_code'] > 206 && $response['status_code'] < 300)) {
-		$feed->set_raw_data($response['body']);
-		// A character set named for XML (or for a feed sent as HTML) comes before the one that the feed declares.
-		if (preg_match('!^Content-Type:\s*(?:application|text)/(?:xml|html|[^;\s]*\+xml)\s*;.*?charset=["\']?([^"\';\s]+)!im', $response['headers'], $match)) {
-			$feed->set_input_encoding($match[1]);
-		}
-		$result = @$feed->init();
+		$feed = parse_feed($response['body'], $response['headers']);
 	}
+	$result = ($feed !== null);
 	unset($response);
 	//$feed->handle_content_type();
 	//$feed->get_title();
@@ -1507,6 +1492,32 @@ function url_allowed($url) {
 	return true;
 }
 
+/** The feed in $body, or null if it is not one. SimplePie gets the text only, so it never opens a connection or a file. */
+function parse_feed(string $body, string $headers): ?\SimplePie\SimplePie {
+	$feed = new \SimplePie\SimplePie();
+	// Registry calls replace set_file_class()/set_sanitize_class(), deprecated since SimplePie 1.3
+	// (they raise E_USER_DEPRECATED). The third argument keeps the legacy-class behaviour.
+	$feed->get_registry()->register(\SimplePie\Sanitize::class, DisableSimplePieSanitize::class, true);
+	// need to assign this manually it seems
+	$feed->sanitize = new DisableSimplePieSanitize();
+	$feed->enable_cache(false);
+	$feed->set_stupidly_fast(true);
+	$feed->enable_order_by_date(false); // we don't want to do anything to the feed
+	$feed->set_url_replacements(array());
+	$feed->set_raw_data($body);
+	// A character set named for XML (or for a feed sent as HTML) comes before the one that the feed declares.
+	$charset = header_charset($headers, '(?:application|text)/(?:xml|html|[^;\s]*\+xml)');
+	if ($charset !== null) $feed->set_input_encoding($charset);
+	return @$feed->init() ? $feed : null;
+}
+
+/** The character set named by the last Content-Type header, if its type matches the regular expression $type. */
+function header_charset(string $headers, string $type = ''): ?string {
+	if (preg_match_all('/^Content-Type:(.*)$/im', $headers, $match) < 1) return null;
+	$found = preg_match('!^\s*'.$type.'.*?;\s*charset\s*=\s*["\']?\s*([^\s"\';]+)!i', (string)end($match[1]), $match);
+	return $found === 1 ? $match[1] : null;
+}
+
 /**
  * $html converted to UTF-8, from the character set named by the last Content-Type header (there may be several, in
  * case of redirects), or else by its XML declaration or a <meta>. Names we cannot convert from are ignored, as
@@ -1516,10 +1527,8 @@ function convert_to_utf8($html, $header=null) {
 	if (!$html) return $html;
 	$charsets = array();
 	if (is_array($header)) $header = implode("\n", $header);
-	if ($header && preg_match_all('/^Content-Type:(.*)$/im', $header, $match)
-		&& preg_match('/;\s*charset\s*=\s*["\']?\s*([^\s"\';]+)/i', end($match[1]), $match)) {
-		$charsets[] = $match[1];
-	}
+	$charset = header_charset((string)$header);
+	if ($charset !== null) $charsets[] = $charset;
 	// Only look at the first 50000 characters of the page.
 	// Why 50000? See, for example, http://www.lemonde.fr/festival-de-cannes/article/2012/05/23/deux-cretes-en-goguette-sur-la-croisette_1705732_766360.html
 	$html_head = substr($html, 0, 50000);

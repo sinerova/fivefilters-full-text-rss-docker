@@ -436,7 +436,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         'libraries/readability/Readability.php Readability::grabArticle' => 57,
         'libraries/readability/Readability.php Readability::initializeNode' => 20,
         'libraries/readability/Readability.php Readability::prepArticle' => 16,
-        'makefulltextfeed.php (script)' => 321,
+        'makefulltextfeed.php (script)' => 320,
         'makefulltextfeed.php get_self_query' => 14,
         'makefulltextfeed.php get_single_page' => 25,
         'makefulltextfeed.php get_trusted_base_url' => 18,
@@ -479,10 +479,10 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         'libraries/Srcset.php' => 26,
         'libraries/content-extractor/ContentExtractor.php' => 434,
         'libraries/content-extractor/SiteConfig.php' => 165,
-        'libraries/humble-http-agent/HumbleHttpAgent.php' => 256,
+        'libraries/humble-http-agent/HumbleHttpAgent.php' => 254,
         'libraries/humble-http-agent/HumbleHttpAgentDummy.php' => 19,
         'libraries/readability/Readability.php' => 294,
-        'makefulltextfeed.php' => 812,
+        'makefulltextfeed.php' => 807,
     ];
 
     /** @return string[] the application's own PHP files, relative to app/ */
@@ -512,11 +512,11 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
                 }
             }
         }
-        $declarations[] = new Stmt\Function_('script', ['stmts' => $script]);
+        $declarations[] = new Stmt\Function_('(script)', ['stmts' => $script]);
         $complex = [];
         foreach ((new Calculator())->calculateForAbstractSyntaxTree($declarations) as $function) {
             if ($function->cyclomaticComplexity() > self::MAX_COMPLEXITY) {
-                $complex[$function->name() === 'script' ? '(script)' : $function->name()] = $function->cyclomaticComplexity();
+                $complex[$function->name()] = $function->cyclomaticComplexity();
             }
         }
         return $complex;
@@ -532,6 +532,13 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         }
         ksort($complex);
         $this->assertSame(self::COMPLEX, $complex, 'Split a function over the limit, or return early. If you made older code simpler, lower its number in COMPLEX.');
+    }
+
+    public function testNoFileShowsErrorsOrLiftsTheTimeLimit(): void
+    {
+        foreach (self::ownPhpFiles() as $file) {
+            $this->assertDoesNotMatchRegularExpression('~ini_set\s*\(\s*[\'"]display_errors[\'"]\s*,\s*[\'"]?(1|on|true)|set_time_limit\s*\(~i', self::read('app/' . $file), $file);
+        }
     }
 
     public function testComplexityLintReportsSeededViolations(): void

@@ -163,7 +163,8 @@ final class FeedWriter
     private static function escape(string $text): string
     {
         $text = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        return (string)preg_replace('/[^\x{9}\x{A}\x{D}\x{20}-\x{D7FF}\x{E000}-\x{FFFD}\x{10000}-\x{10FFFF}]+/u', '_', $text);
+        // The text is valid UTF-8 now. Without /u, PCRE need not check that again: \xEF\xBF\xBE and \xEF\xBF\xBF are U+FFFE and U+FFFF.
+        return (string)preg_replace('/(?:[\x00-\x08\x0B\x0C\x0E-\x1F]|\xEF\xBF[\xBE\xBF])+/', '_', $text);
     }
 
     /**

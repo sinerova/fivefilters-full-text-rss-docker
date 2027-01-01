@@ -299,6 +299,14 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertStringContainsString('Set-Cookie: a=1', $headers);
     }
 
+    public function testTransferWithoutAResponseIsAFailedFetch(): void
+    {
+        $agent = self::agent();
+        $url = 'https://example.com/p';
+        $agent->handleCurlResponse(null, array('header_size' => 0, 'http_code' => 200, 'url' => $url, 'curl_errno' => 0), $url, 'GET');
+        $this->assertSame(0, self::requestsOf($agent)[$url]['status_code']);
+    }
+
     public function testWallClockDeadlineAbortsImmediateAndInFlightFetches(): void
     {
         // Already-expired deadline must short-circuit without dispatching any network transfer.

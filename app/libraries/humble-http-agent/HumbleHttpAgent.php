@@ -527,6 +527,7 @@ class HumbleHttpAgent
 			// A later cookie replaces an earlier one. (The response cannot delete one that was not sent.)
 			$this->cookies[$orig] = array_merge($unsent, curl_getinfo($handle, CURLINFO_COOKIELIST));
 			curl_multi_remove_handle($multi, $handle);
+			unset($handle, $done); // frees its copy of the response
 		}
 	}
 
@@ -541,11 +542,11 @@ class HumbleHttpAgent
 		return $handle;
 	}
 
-	public function handleCurlResponse(string|false|null $response, array $info, string $orig, string $method): void {
+	public function handleCurlResponse(?string $response, array $info, string $orig, string $method): void {
 		$maxBytes = $this->maxResponseBytes;
 		$headerSize = (int)($info['header_size'] ?? 0);
-		$bodyLen = is_string($response) ? max(0, strlen($response) - $headerSize) : 0;
-		if (!empty($info['curl_errno']) || $response === false || ($info['size_download'] ?? 0) > $maxBytes || $bodyLen > $maxBytes) {
+		$bodyLen = max(0, strlen((string)$response) - $headerSize);
+		if (!empty($info['curl_errno']) || !is_string($response) || ($info['size_download'] ?? 0) > $maxBytes || $bodyLen > $maxBytes) {
 			// Transfer failed or was aborted by the size/time cap: treat as a failed fetch, not a valid page.
 			$this->debug('Transfer failed or exceeded '.$maxBytes.' bytes, aborted: '.$orig);
 			$this->requests[$orig]['headers'] = '';
