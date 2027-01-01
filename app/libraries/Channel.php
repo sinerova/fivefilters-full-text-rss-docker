@@ -39,7 +39,19 @@ final readonly class Channel
                 return $data;
             }
         };
+        // An xml:base can be relative to the feed's address, which SimplePie does not know.
+        $parser = new class extends \SimplePie\Parser {
+            public static string $feedUrl = '';
+
+            public function parse(string &$data, string $encoding, string $url = ''): bool
+            {
+                $this->xml_base = [self::$feedUrl];
+                return parent::parse($data, $encoding, $url);
+            }
+        };
+        $parser::$feedUrl = $response->url;
         $feed = new \SimplePie\SimplePie();
+        $feed->get_registry()->register(\SimplePie\Parser::class, $parser::class, true);
         $feed->get_registry()->register(\SimplePie\Sanitize::class, $sanitize::class, true);
         $feed->sanitize = $sanitize;
         $feed->enable_cache(false);
@@ -68,12 +80,18 @@ final readonly class Channel
         );
     }
 
+    /** Of the <link> in an item: Atom 1.0 and 0.3, RSS 2.0, 1.0 and 0.90. */
+    private const array LINK_NAMESPACES = [
+        \SimplePie\SimplePie::NAMESPACE_ATOM_10, \SimplePie\SimplePie::NAMESPACE_ATOM_03,
+        \SimplePie\SimplePie::NAMESPACE_RSS_20, \SimplePie\SimplePie::NAMESPACE_RSS_10, \SimplePie\SimplePie::NAMESPACE_RSS_090,
+    ];
+
     /** The item's address. A relative link is resolved, but not a guid, which need not be an address. */
     private static function address(\SimplePie\SimplePie $feed, \SimplePie\Item $item, string $feedUrl): string
     {
         $address = trim((string)$item->get_permalink());
         $tags = static fn(string $namespace): array => $address === '' ? [] : $item->get_item_tags($namespace, 'link') ?? [];
-        $links = [...$tags(\SimplePie\SimplePie::NAMESPACE_ATOM_10), ...$tags(\SimplePie\SimplePie::NAMESPACE_RSS_20)];
+        $links = array_merge(...array_map($tags, self::LINK_NAMESPACES));
         $link = array_find($links, static fn(array $link) => in_array($address, self::addressesIn($link), true));
         return $link === null ? $address : Urls::resolve(Urls::resolve($feedUrl, $feed->get_base($link)) ?? $feedUrl, $address) ?? $address;
     }

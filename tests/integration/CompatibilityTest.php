@@ -246,7 +246,7 @@ final class CompatibilityTest extends TestCase
 
     public function testStartPageOfOnesOwn(): void
     {
-        file_put_contents(self::$staged . '/custom_config.php', "<?php\n\$options->max_entries = 30;\n");
+        file_put_contents(self::$staged . '/custom_config.php', "<?php\nfunction feedLimit() { return 30; }\n\$options->max_entries = feedLimit();\n");
         copy(self::$staged . '/index.php', self::$staged . '/custom_index.php');
         $this->assertStringContainsString('Items (up to 30)', self::render('', endpoint: 'index.php'), 'a copy of index.php');
         file_put_contents(self::$staged . '/custom_index.php', '<?php echo "$options->max_entries " . _FF_FTR_VERSION;');
@@ -268,6 +268,11 @@ final class CompatibilityTest extends TestCase
             $feed = self::render($atom($base));
             $this->assertStringContainsString($link, $feed);
             $this->assertStringContainsString('First paragraph', $feed);
+        }
+        $this->assertStringContainsString('<link>' . self::fixtureUrl('/sub/article.html') . '</link>', self::render($atom(' xml:base="/sub/"')));
+        foreach (['<feed version="0.3" xmlns="http://purl.org/atom/ns#"><title>T</title><entry><title>E</title><link rel="alternate" href="article.html"/></entry></feed>',
+            '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/"><channel><title>T</title></channel><item><title>E</title><link>article.html</link></item></rdf:RDF>'] as $xml) {
+            $this->assertStringContainsString($link, self::render(self::fixtureUrl('/given-feed.xml?xml=' . rawurlencode($xml))));
         }
         $this->assertStringContainsString('<link>http://example.org/a</link>', self::render(self::givenFeed('<item><title>E</title><link>/a</link></item>')));
         $item = self::render(self::givenFeed('<item><title>E</title><guid>17</guid></item><item><title>F</title><link></link><guid>18</guid></item>'));

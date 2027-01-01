@@ -178,8 +178,15 @@ final class Options
     public int $max_redirects = 5;
     public int $max_parallel_requests = 10;
 
-    /** The defaults, with the changes in custom_config.php and the environment. */
+    private static ?self $loaded = null;
+
+    /** The defaults, with the changes in custom_config.php and the environment. They are read once. */
     public static function load(): self
+    {
+        return self::$loaded ??= self::read();
+    }
+
+    private static function read(): self
     {
         $loaded = new self();
         $defaults = get_object_vars($loaded);
@@ -208,7 +215,7 @@ final class Options
 
     private function set(string $name, mixed $value): void
     {
-        $usable = self::read($name, $value);
+        $usable = self::usable($name, $value);
         if ($usable === null) {
             error_log("Full-Text RSS: the option $name cannot have the value that custom_config.php or ftr_$name gives it, which is ignored");
             return;
@@ -217,7 +224,7 @@ final class Options
     }
 
     /** $value as the type of the option $name, or null if it cannot be. */
-    private static function read(string $name, mixed $value): mixed
+    private static function usable(string $name, mixed $value): mixed
     {
         $type = (string)new ReflectionProperty(self::class, $name)->getType();
         return match (true) {

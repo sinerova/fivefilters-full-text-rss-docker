@@ -19,7 +19,7 @@ This image is a maintained fork of the discontinued `heussd/fivefilters-full-tex
 - The admin area (`/admin/`) is removed, and `FTR_ADMIN_PASSWORD` has no effect. Edit site rules as files in `custom/` (see [Site rules](CONFIGURATION.md#site-rules)).
 - Existing site rules in `custom/` are read as before.
 - A `custom_config.php` of an earlier version works. Options that no longer exist (such as `user_submitted_config`, `allow_jsonp` and `default_parser`) have no effect.
-- If your `custom_config.php` sets only some options, the others now have the image's defaults. Until 2026.12.1, your file replaced the image's own one, so they had the defaults of the original software: no cache, no XSS filter unless asked for, 5 items in a feed and debug output for anyone. If you want those back, set them:
+- If your `custom_config.php` sets only some options, the others now have the image's defaults. Until 2026.12.1, your file replaced the image's own one, so they had the defaults of the original software: no cache, no XSS filter unless asked for, 5 items in a feed and debug output for anyone. If you want those back, set them (and `debug`, only while you need it):
 
   ```php
   $options->default_entries = $options->default_entries_with_key = 5;      // now 10
@@ -29,7 +29,7 @@ This image is a maintained fork of the discontinued `heussd/fivefilters-full-tex
   $options->max_parallel_requests = 5;                                     // now 10
   $options->xss_filter = 'user';                                           // now true, which is safer
   ```
-- A `custom_index.php` of your own still works. One made from an earlier `index.php` has lost its look and its tabs, as the scripts and styles of that page are gone: make a new one from the current file.
+- A `custom_index.php` of your own still works. Of `custom_config.php` it only gets the options of this version, in `$options`: for values of your own, use a file that both include. One made from an earlier `index.php` has lost its look and its tabs, as the scripts and styles of that page are gone: make a new one from the current file.
 
 ## Changes from upstream
 

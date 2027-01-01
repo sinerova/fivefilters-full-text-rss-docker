@@ -2,15 +2,17 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/config.php';
+// To change this page, put your own next to it as custom_index.php. It gets $options, and can be a changed copy of this file.
 $options = Options::load();
-// To change this page, put your own next to it as custom_index.php. It can be a changed copy of this file.
-if (!defined('_FF_FTR_INDEX') && is_file(__DIR__ . '/custom_index.php')) {
+if (!defined('_FF_FTR_INDEX')) {
     define('_FF_FTR_INDEX', true);
-    header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
-    require __DIR__ . '/custom_index.php';
-    exit;
+    if (is_file(__DIR__ . '/custom_index.php')) {
+        header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+        require __DIR__ . '/custom_index.php';
+        exit;
+    }
+    header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 }
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 $source = 'https://github.com/sinerova/fivefilters-full-text-rss-docker';
 $limit = $options->max_entries . ($options->api_keys === [] ? '' : ", or $options->max_entries_with_key with a key");
 ?>
