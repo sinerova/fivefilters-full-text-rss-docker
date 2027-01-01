@@ -14,7 +14,7 @@ A hardened, self-hosted Docker image of [FiveFilters Full-Text RSS](https://www.
 
 [Quick start](#quick-start) · [Usage](#usage) · [FreshRSS](#use-it-with-freshrss) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/HARDENING.md) · [License](#license)
 
-<img src="docs/screenshot.png" alt="The Full-Text RSS page: a form with the address of a feed or web page, a few options, and a button that creates the feed" width="760">
+<img src="docs/screenshot.png" alt="The Full-Text RSS page: a field for the address of a feed or web page, a button that creates the feed, and the feed options" width="760">
 
 </div>
 
