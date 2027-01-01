@@ -24,7 +24,7 @@ fi
 echo "Using container CLI: $CTR"
 
 cleanup() {
-  "$CTR" rm -f "$NAME" "$NAME-env" "$NAME-kill" "$NAME-command" >/dev/null 2>&1
+  "$CTR" rm -f -v "$NAME" "$NAME-env" "$NAME-kill" "$NAME-command" >/dev/null 2>&1
   "$CTR" volume rm "$NAME-cache" "$NAME-custom" >/dev/null 2>&1
 }
 trap cleanup EXIT

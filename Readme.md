@@ -80,7 +80,7 @@ All parameters: [Request parameters](docs/CONFIGURATION.md#request-parameters). 
 2. FreshRSS blocks private addresses by default. Allow this one service on the FreshRSS container with `INTERNAL_HOST_ALLOWLIST=<feed-container>:8080`. Don't use `*` or a whole subnet: that turns off FreshRSS's own SSRF protection.
 3. Subscribe to `http://<feed-container>:8080/makefulltextfeed.php?url=<feed-url>`. Use the container name, not `127.0.0.1`.
 
-Feeds have 10 items by default and 25 at most. A blocked feed URL shows in FreshRSS as an error, `This URL cannot be fetched`. Tested with `freshrss/freshrss:edge`.
+Feeds have 10 items by default and 25 at most. A blocked feed URL shows in FreshRSS as an error, `This URL cannot be fetched`. Tested with FreshRSS 1.31.1.
 
 ## Configuration
 
