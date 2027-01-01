@@ -239,6 +239,7 @@ final class CompatibilityTest extends TestCase
             'the second' => ['1', [], '1 will'],
             'as text' => ['"1"', [], '1 will'],
             'none' => ['false', [], 'will not'],
+            'none, as text' => ['"FALSE"', [], 'will not'],
             'none, by request' => ['1', ['proxy' => '0'], 'will not'],
             'random, by request' => ['false', ['proxy' => '1'], '[01] will'],
         ];
