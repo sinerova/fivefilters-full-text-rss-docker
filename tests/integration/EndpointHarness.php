@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Runs an endpoint of the application in a child PHP process, against a staged copy of app/ with the shipped
- * custom_config.php, the way FeedOutputTest does. A child process keeps the endpoint's globals and exit()
+ * Runs an endpoint of the application in a child PHP process, against a staged copy of app/, the way
+ * FeedOutputTest does. A child process keeps the endpoint's globals and exit()
  * away from the suite. Fails the test on any PHP diagnostic the endpoint logs, and skips it when the fixture
  * server is not running.
  */
@@ -20,7 +20,6 @@ trait EndpointHarness
             $target = $dir . substr($e->getPathname(), strlen(FTR_APP_DIR));
             $e->isDir() ? mkdir($target) : copy($e->getPathname(), $target);
         }
-        copy(dirname(FTR_APP_DIR) . '/docker/custom_config.php', $dir . '/custom_config.php');
         self::$staged = $dir;
         self::$errorLog = $dir . '.log';
     }

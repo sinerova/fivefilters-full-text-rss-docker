@@ -4,13 +4,13 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
- * The shipped configuration, checked by loading the repo's custom_config.php in a child
+ * The default options, and what changes them, checked by loading config.php in a child
  * process with a controlled environment. Nothing here touches the network.
  */
 #[Group('integration')]
 final class ConfigTest extends TestCase
 {
-    /** Copies app/ plus docker/custom_config.php into a temp dir, as the image does. */
+    /** Copies app/ into a temp dir. */
     private static function stagedAppDir(): string
     {
         $dir = sys_get_temp_dir() . '/ftrcfg-' . bin2hex(random_bytes(4));
@@ -24,7 +24,6 @@ final class ConfigTest extends TestCase
                 copy($file->getPathname(), $target);
             }
         }
-        copy(dirname(FTR_APP_DIR) . '/docker/custom_config.php', $dir . '/custom_config.php');
         return $dir;
     }
 
@@ -38,7 +37,7 @@ final class ConfigTest extends TestCase
         $script = tempnam(sys_get_temp_dir(), 'ftrcfg');
         file_put_contents($script, '<?php '
             . 'require ' . var_export($dir . '/config.php', true) . '; '
-            . 'echo json_encode($options);');
+            . 'echo json_encode(Options::load());');
         $proc = proc_open(
             escapeshellarg(PHP_BINARY) . ' -d display_errors=0 ' . escapeshellarg($script),
             array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
@@ -67,11 +66,10 @@ final class ConfigTest extends TestCase
         rmdir($dir);
     }
 
-    public function testDebugAndUserSubmittedConfigAreOffByDefault(): void
+    public function testDebugIsOffByDefault(): void
     {
         $opts = self::loadOptions();
         $this->assertFalse($opts['debug']);
-        $this->assertFalse($opts['user_submitted_config']);
     }
 
     public function testDebugIsOffInAConfigThatDoesNotSetIt(): void
@@ -88,6 +86,26 @@ final class ConfigTest extends TestCase
         $this->assertSame(7, $opts['max_entries']);
         $this->assertSame('x', $opts['error_message']);
         $this->assertSame(array('a.example', 'b.example'), $opts['allowed_hosts']);
+    }
+
+    public function testUnusableEnvironmentValueIsIgnored(): void
+    {
+        $opts = self::loadOptions(array('ftr_max_entries' => '', 'ftr_caching' => 'false', 'ftr_cache_time' => 'soon'));
+        $this->assertSame(25, $opts['max_entries']);
+        $this->assertSame(120, $opts['cache_time']);
+        $this->assertFalse($opts['caching']);
+    }
+
+    /** A custom_config.php of an earlier version: a copy of every option, some of which are gone. */
+    public function testConfigOfAnEarlierVersionWorks(): void
+    {
+        $opts = self::loadOptions(array(), '<?php if (!isset($options)) $options = new stdClass();
+            $options->debug = "admin"; $options->max_entries = 7; $options->admin_credentials = array("username" => "a", "password" => "b");
+            $options->allowed_parsers = array("libxml", "html5php"); $options->apc = true; $options->cache_time = "60";
+            if (!defined("_FF_FTR_VERSION")) define("_FF_FTR_VERSION", "3.8");');
+        $this->assertSame('admin', $opts['debug']);
+        $this->assertSame(7, $opts['max_entries']);
+        $this->assertSame(60, $opts['cache_time']);
     }
 
     /** The admin area is gone: compose files that still set its password keep working. */

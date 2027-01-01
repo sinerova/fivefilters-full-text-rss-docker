@@ -27,6 +27,8 @@
 * the article again. Loops that removed nodes from live node lists walk the tree or a copy
 * of the list instead, with the same results. cleanConditionally() reads each element's
 * text once, and getInnerText() reads textContent once (it read it three times).
+* 2027-01-01: removed options that nothing changed (only the light clean-up is left, and
+* footnotes are added by the caller) and the debug output. init() returns the article or null.
 *
 * Differences between the PHP port and the original
 * ------------------------------------------------------
@@ -60,19 +62,12 @@
 
 class Readability
 {
-	public $version = '1.7.1-without-multi-page';
-	public $convertLinksToFootnotes = false;
-	public $revertForcedParagraphElements = true;
 	public $articleTitle;
-	public $articleContent;
-	public $dom = null;
-	public $url = null; // optional - URL where HTML was retrieved
-	public $debug = false;
-	public $lightClean = true; // preserves more content (experimental) added 2012-09-19
+	public readonly Dom\HTMLDocument $dom;
+	private ?string $url; // optional - URL where HTML was retrieved
 	protected $body = null; // 
 	protected $bodyCache = null; // A copy of the body in case we need to re-use it later
 	protected $flags = 7; // 1 | 2 | 4;   // Start with all flags set.
-	protected $success = false; // indicates whether we were able to extract or not
 	
 	/**
 	* All of the regular expressions in use within readability.
@@ -106,16 +101,14 @@ class Readability
 	* Create instance of Readability
 	* @param string UTF-8 encoded string
 	* @param string (optional) URL associated with HTML (used for footnotes)
-	* @param string which parser to use for turning raw HTML into a DOM tree: 'libxml', or the HTML5 parser for
-	*        anything else ('html5php', 'html5lib'); see HtmlSanitizer::parse()
 	*/	
-	function __construct($html, $url=null, $parser='libxml')
+	function __construct(string $html, ?string $url=null)
 	{
 		$this->url = $url;
 		/* Turn all double <br>s into <p>s */
 		$html = preg_replace($this->regexps['replaceBrs'], '</p><p>', $html);
 		$html = preg_replace($this->regexps['replaceFonts'], '<$1span>', $html);
-		$this->dom = HtmlSanitizer::parse($html, $parser);
+		$this->dom = HtmlSanitizer::parse((string)$html);
 	}
 
 	/**
@@ -124,7 +117,7 @@ class Readability
 	*
 	* @return Dom\Element
 	*/
-	public function createElement($name) {
+	public function createElement(string $name): Dom\Element {
 		return $this->dom->createElementNS(null, $name);
 	}
 
@@ -132,17 +125,9 @@ class Readability
 	* Get article title element
 	* @return Dom\Element
 	*/
-	public function getTitle() {
+	public function getTitle(): ?Dom\Element {
 		return $this->articleTitle;
 	}
-	
-	/**
-	* Get article content element
-	* @return Dom\Element
-	*/
-	public function getContent() {
-		return $this->articleContent;
-	}	
 	
 	/**
 	* Runs readability.
@@ -154,16 +139,13 @@ class Readability
 	*  4. Replace the current DOM tree with the new one.
 	*  5. Read peacefully.
 	*
-	* @return boolean true if we found content, false otherwise
+	* @return Dom\Element|null the article, or null if none was found (getTitle() works either way)
 	**/
-	public function init()
+	public function init(): ?Dom\Element
 	{
-		if (!isset($this->dom->documentElement)) return false;
+		if (!isset($this->dom->documentElement)) return null;
 		$this->removeScripts($this->dom);
 		
-		// Assume successful outcome
-		$this->success = true;
-
 		$bodyElems = $this->dom->getElementsByTagName('body');
 		if ($bodyElems->length > 0) {
 			if ($this->bodyCache === null) {
@@ -181,9 +163,9 @@ class Readability
 		$innerDiv       = $this->createElement('div');
 		$articleTitle   = $this->getArticleTitle();
 		$articleContent = $this->grabArticle();
+		$found = ($articleContent !== false);
 
-		if (!$articleContent) {
-			$this->success = false;
+		if (!$found) {
 			$articleContent = $this->createElement('div');
 			$articleContent->setAttribute('id', 'readability-content');
 			$p = $this->createElement('p');
@@ -203,32 +185,8 @@ class Readability
 		$this->body->replaceChildren($overlay);
 		$this->body->removeAttribute('style');
 
-		$this->postProcessContent($articleContent);
-		
-		// Set title and content instance variables
 		$this->articleTitle = $articleTitle;
-		$this->articleContent = $articleContent;
-		
-		return $this->success;
-	}
-	
-	/**
-	* Debug
-	*/
-	protected function dbg($msg) {
-		if ($this->debug) echo '* ',$msg, "\n";
-	}
-	
-	/**
-	* Run any post-process modifications to article content as necessary.
-	*
-	* @param Dom\Element
-	* @return void
-	*/
-	public function postProcessContent($articleContent) {
-		if ($this->convertLinksToFootnotes && !preg_match('/wikipedia\.org/', (string)$this->url)) { 
-			$this->addFootnotes($articleContent);
-		}
+		return $found ? $articleContent : null;
 	}
 	
 	/**
@@ -394,22 +352,13 @@ class Readability
 	function prepArticle($articleContent) {
 		$this->cleanStyles($articleContent);
 		$this->killBreaks($articleContent);
-		if ($this->revertForcedParagraphElements) {
-			$this->revertReadabilityStyledElements($articleContent);
-		}
+		$this->revertReadabilityStyledElements($articleContent);
 
 		/* Clean out junk from the article content */
 		$this->cleanConditionally($articleContent, 'form');
 		$this->clean($articleContent, 'object');
 		$this->clean($articleContent, 'h1');
 
-		/**
-		* If there is only one h2, they are probably using it
-		* as a header and not a subheader, so remove it since we already have a header.
-		***/
-		if (!$this->lightClean && ($articleContent->getElementsByTagName('h2')->length == 1)) {
-			$this->clean($articleContent, 'h2'); 
-		}
 		$this->clean($articleContent, 'iframe');
 
 		$this->cleanHeaders($articleContent);
@@ -563,7 +512,6 @@ class Readability
 					$tagName != 'BODY'
 				)
 				{
-					$this->dbg('Removing unlikely candidate - ' . $unlikelyMatchString);
 					$next = self::nextElement($node, $page, true);
 					$node->remove();
 					$node = $next;
@@ -578,7 +526,6 @@ class Readability
 			/* Turn all divs that don't have children block level elements into p's */
 			if ($tagName == 'DIV') {
 				if (!$this->hasBlockChild($node)) {
-					//$this->dbg('Altering div to p');
 					$newNode = $this->createElement('p');
 					$newNode->append(...iterator_to_array($node->childNodes));
 					$node->replaceWith($newNode);
@@ -591,7 +538,6 @@ class Readability
 					// TODO: change these p elements back to text nodes after processing
 					foreach (iterator_to_array($node->childNodes) as $childNode) {
 						if ($childNode->nodeType == XML_TEXT_NODE) {
-							//$this->dbg('replacing text node with a p tag with the same content.');
 							$p = $this->createElement('p');
 							$p->textContent = $childNode->data;
 							$p->setAttribute('style', 'display: inline;');
@@ -671,7 +617,6 @@ class Readability
 			$readability = $candidate->getAttributeNode('readability');
 			$readability->value = $readability->value * (1-$this->getLinkDensity($candidate));
 
-			$this->dbg('Candidate: ' . $candidate->tagName . ' (' . $candidate->getAttribute('class') . ':' . $candidate->getAttribute('id') . ') with score ' . $readability->value);
 
 			if (!$topCandidate || $readability->value > (int)$topCandidate->getAttribute('readability')) {
 				$topCandidate = $candidate;
@@ -711,9 +656,6 @@ class Readability
 			$append      = false;
 			$isElement   = ($siblingNode instanceof Dom\Element);
 
-			$this->dbg('Looking at sibling node: ' . $siblingNode->nodeName . (($isElement && $siblingNode->hasAttribute('readability')) ? (' with score ' . $siblingNode->getAttribute('readability')) : ''));
-
-			//dbg('Sibling has score ' . ($siblingNode->readability ? siblingNode.readability.contentScore : 'Unknown'));
 
 			if ($siblingNode === $topCandidate)
 			{
@@ -748,13 +690,11 @@ class Readability
 
 			if ($append)
 			{
-				$this->dbg('Appending node: ' . $siblingNode->nodeName);
 
 				$sibNodeName = strtoupper($siblingNode->nodeName);
 				if ($sibNodeName != 'DIV' && $sibNodeName != 'P') {
 					/* We have a node that isn't a common block level element, like a form or td tag. Turn it into a div so it doesn't get filtered out later by accident. */
 					
-					$this->dbg('Altering siblingNode of ' . $sibNodeName . ' to div.');
 					$nodeToAppend = $this->createElement('div');
 					$nodeToAppend->setAttribute('id', (string)$siblingNode->getAttribute('id'));
 					// A copy of the content, as the original's innerHTML assignment made: the sibling stays where it is.
@@ -995,7 +935,6 @@ class Readability
 			$weight = $this->getClassWeight($node);
 			$contentScore = ($node->hasAttribute('readability')) ? (int)$node->getAttribute('readability') : 0;
 			
-			$this->dbg('Cleaning Conditionally ' . $node->tagName . ' (' . $node->getAttribute('class') . ':' . $node->getAttribute('id') . ')' . (($node->hasAttribute('readability')) ? (' with score ' . $node->getAttribute('readability')) : ''));
 
 			if ($weight + $contentScore < 0) {
 				$node->remove();
@@ -1026,54 +965,20 @@ class Readability
 				$contentLength = strlen($innerText);
 				$toRemove      = false;
 
-				if ($this->lightClean) {
-					$this->dbg('Light clean...');
-					if ( ($img > $p) && ($img > 4) ) {
-						$this->dbg(' more than 4 images and more image elements than paragraph elements');
-						$toRemove = true;
-					} else if ($li > $p && $tag != 'ul' && $tag != 'ol') {
-						$this->dbg(' too many <li> elements, and parent is not <ul> or <ol>');
-						$toRemove = true;
-					} else if ( $input > floor($p/3) ) {
-						$this->dbg(' too many <input> elements');
-						$toRemove = true; 
-					} else if ($contentLength < 10 && ($embedCount === 0 && ($img === 0 || $img > 2))) {
-						$this->dbg(' content length less than 10 chars, 0 embeds and either 0 images or more than 2 images');
-						$toRemove = true;
-					} else if($weight < 25 && $linkDensity > 0.2) {
-						$this->dbg(' weight smaller than 25 and link density above 0.2');
-						$toRemove = true;
-					} else if($a > 2 && ($weight >= 25 && $linkDensity > 0.5)) {
-						$this->dbg(' more than 2 links and weight above 25 but link density greater than 0.5');
-						$toRemove = true;
-					} else if($embedCount > 3) {
-						$this->dbg(' more than 3 embeds');
-						$toRemove = true;
-					}
-				} else {
-					$this->dbg('Standard clean...');
-					if ( $img > $p ) {
-						$this->dbg(' more image elements than paragraph elements');
-						$toRemove = true;
-					} else if ($li > $p && $tag != 'ul' && $tag != 'ol') {
-						$this->dbg(' too many <li> elements, and parent is not <ul> or <ol>');
-						$toRemove = true;
-					} else if ( $input > floor($p/3) ) {
-						$this->dbg(' too many <input> elements');
-						$toRemove = true; 
-					} else if ($contentLength < 25 && ($img === 0 || $img > 2) ) {
-						$this->dbg(' content length less than 25 chars and 0 images, or more than 2 images');
-						$toRemove = true;
-					} else if($weight < 25 && $linkDensity > 0.2) {
-						$this->dbg(' weight smaller than 25 and link density above 0.2');
-						$toRemove = true;
-					} else if($weight >= 25 && $linkDensity > 0.5) {
-						$this->dbg(' weight above 25 but link density greater than 0.5');
-						$toRemove = true;
-					} else if(($embedCount == 1 && $contentLength < 75) || $embedCount > 1) {
-						$this->dbg(' 1 embed and content length smaller than 75 chars, or more than one embed');
-						$toRemove = true;
-					}
+				if ($img > $p && $img > 4) { // more than 4 images and more images than paragraphs
+					$toRemove = true;
+				} else if ($li > $p && $tag != 'ul' && $tag != 'ol') { // too many list items in something else
+					$toRemove = true;
+				} else if ($input > floor($p/3)) { // a form
+					$toRemove = true;
+				} else if ($contentLength < 10 && $embedCount === 0 && ($img === 0 || $img > 2)) { // no text, embeds or few images
+					$toRemove = true;
+				} else if ($weight < 25 && $linkDensity > 0.2) { // mostly links
+					$toRemove = true;
+				} else if ($a > 2 && $weight >= 25 && $linkDensity > 0.5) { // mostly links, although its name is good
+					$toRemove = true;
+				} else if ($embedCount > 3) {
+					$toRemove = true;
 				}
 
 				if ($toRemove) {

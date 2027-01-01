@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /**
  * Title, author and date from schema.org Article data in JSON-LD <script> elements.
  *
@@ -9,142 +11,118 @@
  * only plain scalar strings are used; values are reduced to text (tags removed, entities decoded,
  * whitespace collapsed). Callers still escape for their output format.
  */
-require_once __DIR__ . '/HtmlSanitizer.php';
+final class JsonLd
+{
+    public const int MAX_SCRIPTS = 10;
+    public const int MAX_BYTES = 524288;
+    public const int MAX_DEPTH = 16;
+    public const int MAX_ENTITIES = 500;
+    public const int MAX_AUTHORS = 10;
+    public const int MAX_TITLE = 500;
+    public const int MAX_NAME = 200;
 
-final class JsonLd {
-	const MAX_SCRIPTS = 10;
-	const MAX_BYTES = 524288;
-	const MAX_DEPTH = 16;
-	const MAX_ENTITIES = 500;
-	const MAX_AUTHORS = 10;
-	const MAX_TITLE = 500;
-	const MAX_NAME = 200;
+    /**
+     * @param list<string> $scripts contents of <script type="application/ld+json"> elements
+     * @return array{title: ?string, authors: list<string>, date: ?int}
+     */
+    public static function extract(array $scripts): array
+    {
+        $entities = [];
+        foreach (array_slice($scripts, 0, self::MAX_SCRIPTS) as $script) {
+            self::collect(self::decode($script), $entities, 0);
+        }
+        // Use the data only if the page describes exactly one article. A page with several (a listing,
+        // say) says nothing reliable about the one article we are extracting.
+        $articles = [];
+        foreach (array_filter($entities, self::isArticle(...)) as $entity) {
+            $articles[serialize($entity)] = $entity;
+        }
+        if (count($articles) !== 1) {
+            return ['title' => null, 'authors' => [], 'date' => null];
+        }
+        $article = reset($articles);
+        return [
+            'title' => self::text($article['headline'] ?? null, self::MAX_TITLE) ?? self::text($article['name'] ?? null, self::MAX_TITLE),
+            'authors' => self::names($article['author'] ?? null, $entities, 0),
+            'date' => self::time($article['datePublished'] ?? null) ?? self::time($article['dateCreated'] ?? null),
+        ];
+    }
 
-	/**
-	 * @param string[] $scripts contents of <script type="application/ld+json"> elements
-	 * @return array array('title' => string|null, 'authors' => string[], 'date' => int|null)
-	 */
-	public static function extract(array $scripts) {
-		$result = array('title' => null, 'authors' => array(), 'date' => null);
-		$entities = array();
-		foreach (array_slice($scripts, 0, self::MAX_SCRIPTS) as $raw) {
-			if (!is_string($raw) || strlen($raw) > self::MAX_BYTES) continue;
-			$data = self::decode($raw);
-			if ($data === null) continue;
-			self::collect($data, $entities, 0);
-			if (count($entities) >= self::MAX_ENTITIES) break;
-		}
+    /** @return array<mixed> empty if it is not JSON that we can use */
+    private static function decode(string $json): array
+    {
+        if (strlen($json) > self::MAX_BYTES) {
+            return [];
+        }
+        // Some sites wrap the JSON in a CDATA section, with or without // comment markers.
+        $json = preg_replace(['~^(?://\s*)?<!\[CDATA\[~', '~(?://\s*)?\]\]>$~D'], '', trim($json));
+        $data = json_decode(trim((string)$json, "\xEF\xBB\xBF \t\r\n"), true, self::MAX_DEPTH, JSON_INVALID_UTF8_SUBSTITUTE);
+        return is_array($data) ? $data : [];
+    }
 
-		// Index by @id so that author references such as {"@id": "#/schema/person/1"} can be resolved.
-		$byId = array();
-		foreach ($entities as $e) {
-			if (isset($e['@id']) && is_string($e['@id']) && !isset($byId[$e['@id']])) $byId[$e['@id']] = $e;
-		}
+    /**
+     * Flattens top-level lists and @graph into a list of entities.
+     *
+     * @param array<mixed> $node
+     * @param list<array<mixed>> $entities
+     */
+    private static function collect(array $node, array &$entities, int $depth): void
+    {
+        if ($depth > 4 || count($entities) >= self::MAX_ENTITIES) {
+            return;
+        }
+        $isList = array_is_list($node);
+        if (!$isList) {
+            $entities[] = $node;
+        }
+        $parts = $isList ? $node : [$node['@graph'] ?? null];
+        foreach (array_filter($parts, is_array(...)) as $part) {
+            self::collect($part, $entities, $depth + 1);
+        }
+    }
 
-		// Use the data only if the page describes exactly one article. A page with several (a listing,
-		// say) says nothing reliable about the one article we are extracting.
-		$articles = array();
-		foreach ($entities as $e) {
-			if (self::isArticle($e)) $articles[md5(serialize($e))] = $e;
-		}
-		if (count($articles) !== 1) return $result;
-		$article = reset($articles);
+    /** @param array<mixed> $entity */
+    private static function isArticle(array $entity): bool
+    {
+        // "https://schema.org/NewsArticle" and "schema:NewsArticle" are both "NewsArticle"
+        return array_any((array)($entity['@type'] ?? []), static fn(mixed $type) => is_string($type)
+            && preg_match('~^(?:.*[/:#])?(?:\w*Article|BlogPosting|SocialMediaPosting|LiveBlogPosting|Report)$~', $type) === 1);
+    }
 
-		foreach (array('headline', 'name') as $key) {
-			if (isset($article[$key]) && ($t = self::text($article[$key], self::MAX_TITLE)) !== null) {
-				$result['title'] = $t;
-				break;
-			}
-		}
-		if (isset($article['author'])) {
-			$result['authors'] = self::names($article['author'], $byId, 0);
-		}
-		foreach (array('datePublished', 'dateCreated') as $key) {
-			if (isset($article[$key]) && is_string($article[$key]) && strlen($article[$key]) <= 64) {
-				$ts = strtotime(trim($article[$key]));
-				if ($ts !== false && $ts > 0) {
-					$result['date'] = $ts;
-					break;
-				}
-			}
-		}
-		return $result;
-	}
+    /**
+     * A name, a Person or Organization with a name, an @id reference to one, or a list of those.
+     *
+     * @param list<array<mixed>> $entities
+     * @return list<string>
+     */
+    private static function names(mixed $value, array $entities, int $depth): array
+    {
+        if (!is_array($value) || $depth > 3) {
+            $name = $depth > 3 ? null : self::text($value, self::MAX_NAME);
+            return $name === null ? [] : [$name];
+        }
+        if (array_is_list($value)) {
+            $names = array_merge(...array_map(static fn(mixed $item) => self::names($item, $entities, $depth + 1), array_slice($value, 0, self::MAX_AUTHORS * 2)));
+            return array_slice(array_values(array_unique($names)), 0, self::MAX_AUTHORS);
+        }
+        $named = isset($value['name']) ? $value : array_find($entities, static fn(array $entity) => isset($entity['@id'], $value['@id']) && $entity['@id'] === $value['@id']);
+        $name = $named['name'] ?? null;
+        return is_array($name) ? [] : self::names($name, $entities, $depth + 1);
+    }
 
-	private static function decode($raw) {
-		$raw = trim($raw);
-		// Some sites wrap the JSON in a CDATA section, with or without // comment markers.
-		$raw = preg_replace('~^(?://\s*)?<!\[CDATA\[~', '', $raw);
-		$raw = preg_replace('~(?://\s*)?\]\]>$~', '', (string)$raw);
-		$raw = trim((string)$raw, "\xEF\xBB\xBF \t\r\n");
-		if ($raw === '' || ($raw[0] !== '{' && $raw[0] !== '[')) return null;
-		$data = json_decode($raw, true, self::MAX_DEPTH, JSON_INVALID_UTF8_SUBSTITUTE);
-		return is_array($data) ? $data : null;
-	}
+    private static function time(mixed $value): ?int
+    {
+        $time = is_string($value) && strlen($value) <= 64 ? strtotime(trim($value)) : false;
+        return $time === false || $time <= 0 ? null : $time;
+    }
 
-	/** Flatten top-level lists and @graph into a list of entities (associative arrays). */
-	private static function collect(array $node, array &$out, $depth) {
-		if ($depth > 4 || count($out) >= self::MAX_ENTITIES) return;
-		if (self::isList($node)) {
-			foreach ($node as $item) {
-				if (is_array($item)) self::collect($item, $out, $depth + 1);
-			}
-			return;
-		}
-		$out[] = $node;
-		if (isset($node['@graph']) && is_array($node['@graph'])) {
-			self::collect($node['@graph'], $out, $depth + 1);
-		}
-	}
-
-	private static function isList(array $a) {
-		return $a === array() || array_keys($a) === range(0, count($a) - 1);
-	}
-
-	private static function isArticle(array $e) {
-		if (!isset($e['@type'])) return false;
-		$types = is_array($e['@type']) ? $e['@type'] : array($e['@type']);
-		foreach ($types as $type) {
-			if (!is_string($type)) continue;
-			// "https://schema.org/NewsArticle" and "schema:NewsArticle" both reduce to "NewsArticle"
-			$type = preg_replace('~^.*[/:#]~', '', $type);
-			if (preg_match('/^(?:\w*Article|BlogPosting|SocialMediaPosting|LiveBlogPosting|Report)$/', $type)) return true;
-		}
-		return false;
-	}
-
-	/** A name, a Person or Organization with a name, an @id reference to one, or a list of those. */
-	private static function names($value, array $byId, $depth) {
-		if ($depth > 3) return array();
-		$out = array();
-		if (is_string($value)) {
-			if (($n = self::text($value, self::MAX_NAME)) !== null) $out[] = $n;
-		} elseif (is_array($value)) {
-			if (self::isList($value)) {
-				foreach ($value as $item) {
-					$out = array_merge($out, self::names($item, $byId, $depth + 1));
-					if (count($out) >= self::MAX_AUTHORS) break;
-				}
-			} elseif (isset($value['name'])) {
-				if (($n = self::text($value['name'], self::MAX_NAME)) !== null) $out[] = $n;
-			} elseif (isset($value['@id']) && is_string($value['@id']) && isset($byId[$value['@id']]) && $byId[$value['@id']] !== $value) {
-				$out = self::names($byId[$value['@id']], $byId, $depth + 1);
-			}
-		}
-		return array_slice(array_values(array_unique($out)), 0, self::MAX_AUTHORS);
-	}
-
-	/** Plain text from a scalar string, or null (arrays, numbers and empty results are rejected). */
-	private static function text($value, $max) {
-		if (!is_string($value)) return null;
-		// Tags are removed before and after decoding: markup that arrives entity-encoded (&lt;img ...&gt;)
-		// would otherwise come out as real markup. These fields are plain text by definition.
-		$value = html_entity_decode(HtmlSanitizer::stripTags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-		$value = HtmlSanitizer::stripTags($value);
-		$value = preg_replace('/[\p{Cc}\p{Cf}\s]+/u', ' ', $value);
-		if ($value === null) return null; // invalid UTF-8
-		$value = trim($value);
-		if ($value === '') return null;
-		return mb_strlen($value, 'UTF-8') > $max ? mb_substr($value, 0, $max, 'UTF-8') : $value;
-	}
+    /** Plain text from a string, or null (arrays, numbers and empty results are rejected). */
+    private static function text(mixed $value, int $max): ?string
+    {
+        // Tags are removed before and after decoding: markup that arrives entity-encoded (&lt;img ...&gt;)
+        // would otherwise come out as real markup. These fields are plain text by definition.
+        $text = is_string($value) ? HtmlSanitizer::stripTags(html_entity_decode(HtmlSanitizer::stripTags($value), ENT_QUOTES | ENT_HTML5, 'UTF-8')) : '';
+        $text = trim((string)preg_replace('/[\p{Cc}\p{Cf}\s]+/u', ' ', $text));
+        return $text === '' ? null : mb_substr($text, 0, $max, 'UTF-8');
+    }
 }

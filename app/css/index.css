@@ -1,0 +1,7 @@
+:root { color-scheme: light dark; }
+body { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+h1 small { display: block; font-size: 1rem; font-weight: normal; }
+form { display: grid; gap: .4rem; }
+label { margin-top: .6rem; }
+input:not([type=checkbox]), select, button { padding: .5rem; font: inherit; }
+button { margin-top: 1rem; cursor: pointer; }

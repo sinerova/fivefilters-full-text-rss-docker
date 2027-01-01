@@ -45,13 +45,13 @@ final class RepoConventionsTest extends TestCase
 
     /**
      * Existing call sites that open connections without going through SafeHttpUrl's own code. They are the
-     * transport SafeHttpUrl pins (HumbleHttpAgent) and vendored library code the application
+     * transport SafeHttpUrl pins (HttpClient) and vendored library code the application
      * does not reach. A new entry here needs the same review as a new transport.
      */
     private const NETWORK_ALLOWLIST = [
-        // Not reachable: makefulltextfeed.php gives SimplePie the text of the feed (FeedOutputTest::testFeedParserNeverFetches).
+        // Not reachable: Channel gives SimplePie the text of the feed (FeedOutputTest::testFeedParserNeverFetches).
         'libraries/simplepie/src/File.php' => ['curl_init', 'curl_exec', 'fsockopen', 'file_get_contents'],
-        'libraries/humble-http-agent/HumbleHttpAgent.php' => ['curl_init', 'curl_multi_init', 'curl_multi_exec'],
+        'libraries/HttpClient.php' => ['curl_init', 'curl_multi_init', 'curl_multi_exec'],
         'libraries/SafeHttpUrl.php' => ['curl_init', 'curl_exec', 'stream_context_create', 'fsockopen', 'stream_socket_client', 'get_headers'],
     ];
 
@@ -113,46 +113,13 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame(['curl_init', 'file_get_contents', 'fopen'], self::networkCalls($php));
     }
 
-    // ---------------------------------------------------------------- 2. option defaults
-
-    /** @return string[] options that $config sets and $other does not, except those in $except */
-    public static function missingOptions(string $config, string $other, array $except = []): array
-    {
-        $names = static function (string $php): array {
-            preg_match_all('~^\s*\$options->(\w+)\s*(?:\[[^\]]*\]\s*)?=~m', $php, $m);
-            return array_unique($m[1]);
-        };
-        return array_values(array_diff($names($config), $names($other), $except));
-    }
-
-    public function testEveryShippedOptionHasADefaultInAppConfig(): void
-    {
-        $missing = self::missingOptions(self::read('docker/custom_config.php'), self::read('app/config.php'));
-        $this->assertSame([], $missing, 'A new option needs its default in app/config.php as well as the shipped value in docker/custom_config.php (an older custom_config.php must keep working).');
-    }
-
-    /** Options that app/config.php defines and docker/custom_config.php deliberately leaves at the default. */
-    private const NOT_SHIPPED = ['blocked_message', 'favour_effective_url'];
-
-    public function testEveryOptionInAppConfigHasAShippedValue(): void
-    {
-        $missing = self::missingOptions(self::read('app/config.php'), self::read('docker/custom_config.php'), self::NOT_SHIPPED);
-        $this->assertSame([], $missing, 'A new option needs its shipped value in docker/custom_config.php (the image copies it over config.php), or an entry in NOT_SHIPPED here if the default is the shipped value.');
-    }
-
-    public function testOptionLintReportsSeededViolations(): void
-    {
-        $config = "\$options->a = 1;\n\$options->brand_new = 2;\n\$options->left_at_default = 3;\n";
-        $this->assertSame(['brand_new'], self::missingOptions($config, "\$options->a = 1;\n", ['left_at_default']));
-    }
-
-    // ---------------------------------------------------------------- 3. files that must not be served
+    // ---------------------------------------------------------------- 2. files that must not be served
 
     /** Files meant to be fetched over HTTP. No other file under app/ may be reachable through docker/nginx.conf. */
     private const SERVED = [
         'index.php', 'makefulltextfeed.php', 'extract.php', 'robots.txt', 'license.txt', 'LICENSE-Apache-2.0.txt',
     ];
-    private const SERVED_PREFIXES = ['css/', 'js/', 'images/'];
+    private const SERVED_PREFIXES = ['css/'];
 
     /**
      * The conf's locations: "location = /path { ... }" by path, with the body, and the "location ^~ /prefix/ { }"
@@ -250,14 +217,14 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         ], self::nginxServingViolations([], "location ~ \\.php$ {\n    fastcgi_split_path_info ^(.+\\.php)(/.*)$;\n}\n"));
     }
 
-    public function testWebUiHasAContentSecurityPolicyAndNoInlineScripts(): void
+    public function testWebUiHasAContentSecurityPolicyAndNoScripts(): void
     {
         $html = self::read('app/index.php');
-        $this->assertStringContainsString("Content-Security-Policy: default-src 'self'; script-src 'self';", $html);
-        $this->assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)|\son\w+=/i', $html);
+        $this->assertStringContainsString("Content-Security-Policy: default-src 'none'; style-src 'self';", $html);
+        $this->assertDoesNotMatchRegularExpression('/<script|<style|\sstyle=|\son\w+=/i', $html);
     }
 
-    // ---------------------------------------------------------------- 4. vendored libraries are documented
+    // ---------------------------------------------------------------- 3. vendored libraries are documented
 
     /** @return string[] entries of app/libraries (file names without .php) that the doc does not mention */
     public static function undocumentedLibraries(array $entries, string $doc): array
@@ -283,7 +250,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame(['newlib', 'Other.php'], self::undocumentedLibraries(['simplepie', 'newlib', 'Other.php'], 'simplepie 1.9'));
     }
 
-    // ---------------------------------------------------------------- 5. what goes into the image
+    // ---------------------------------------------------------------- 4. what goes into the image
 
     private const IMAGE_INPUTS = ['app', 'docker', 'Dockerfile', '.dockerignore'];
 
@@ -305,7 +272,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame(['NOTES.md'], self::unlistedTopLevel(['app', 'NOTES.md', 'docs'], "docs\n.git\n"));
     }
 
-    // ---------------------------------------------------------------- 6. Dockerfile layer caching
+    // ---------------------------------------------------------------- 5. Dockerfile layer caching
 
     /**
      * The slow stages must not read repository files (one edit would rebuild them), by COPY, ADD or a bind
@@ -403,86 +370,33 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         ], self::dockerfileCachingViolations($df));
     }
 
-    // ---------------------------------------------------------------- 7. new code stays simple and typed
+    // ---------------------------------------------------------------- 6. new code stays simple and typed
 
     /** The most decisions (if, loop, case, catch, ?:, &&, ||, ...) plus one that a function, or a script outside its functions, may have. */
     private const MAX_COMPLEXITY = 10;
 
     /** Older code over the limit, with its complexity now. Lower a number when the code gets simpler; never add or raise one. */
     private const COMPLEX = [
-        'config.php (script)' => 12,
-        'index.php (script)' => 15,
-        'libraries/FileCache.php FileCache::sweep' => 19,
+        'libraries/FileCache.php FileCache::sweep' => 17,
         'libraries/HtmlSanitizer.php HtmlSanitizer::safeCopy' => 14,
-        'libraries/HtmlSanitizer.php HtmlSanitizer::toHtml' => 12,
-        'libraries/HtmlToText.php HtmlToText::element' => 22,
-        'libraries/HtmlToText.php HtmlToText::flush' => 13,
-        'libraries/JsonLd.php JsonLd::extract' => 23,
-        'libraries/JsonLd.php JsonLd::names' => 14,
+        'libraries/HtmlSanitizer.php HtmlSanitizer::toHtml' => 11,
         'libraries/SafeHttpUrl.php SafeHttpUrl::isPublicIp' => 21,
-        'libraries/SafeHttpUrl.php SafeHttpUrl::resolve' => 26,
-        'libraries/SafeHttpUrl.php SafeHttpUrl::resolvePublicIps' => 16,
-        'libraries/Srcset.php Srcset::filter' => 13,
-        'libraries/Srcset.php Srcset::parse' => 17,
-        'libraries/content-extractor/ContentExtractor.php ContentExtractor::findMarkedElements' => 32,
-        'libraries/content-extractor/ContentExtractor.php ContentExtractor::process' => 176,
-        'libraries/content-extractor/SiteConfig.php SiteConfig::build' => 23,
-        'libraries/content-extractor/SiteConfig.php SiteConfig::build_from_array' => 15,
-        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::__construct' => 12,
-        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::fetchAllOnce' => 36,
-        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::get' => 18,
-        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::parseMetaRefresh' => 12,
-        'libraries/readability/Readability.php Readability::cleanConditionally' => 43,
-        'libraries/readability/Readability.php Readability::grabArticle' => 57,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::resolve' => 24,
+        'libraries/readability/Readability.php Readability::cleanConditionally' => 26,
+        'libraries/readability/Readability.php Readability::grabArticle' => 55,
         'libraries/readability/Readability.php Readability::initializeNode' => 20,
-        'libraries/readability/Readability.php Readability::prepArticle' => 16,
-        'makefulltextfeed.php (script)' => 320,
-        'makefulltextfeed.php get_self_query' => 14,
-        'makefulltextfeed.php get_single_page' => 25,
-        'makefulltextfeed.php get_trusted_base_url' => 18,
+        'libraries/readability/Readability.php Readability::prepArticle' => 13,
     ];
 
     /** Older files without declare(strict_types=1). Never add one. */
     private const NOT_STRICT = [
-        'cleancache.php',
         'config.php',
-        'extract.php',
-        'index.php',
-        'libraries/DisableSimplePieSanitize.php',
-        'libraries/FileCache.php',
-        'libraries/HostList.php',
-        'libraries/HtmlSanitizer.php',
-        'libraries/HtmlToText.php',
-        'libraries/JsonLd.php',
-        'libraries/SafeHttpUrl.php',
-        'libraries/Srcset.php',
-        'libraries/content-extractor/ContentExtractor.php',
-        'libraries/content-extractor/SiteConfig.php',
-        'libraries/humble-http-agent/HumbleHttpAgent.php',
-        'libraries/humble-http-agent/HumbleHttpAgentDummy.php',
         'libraries/readability/Readability.php',
-        'makefulltextfeed.php',
     ];
 
     /** Errors that tests/phpstan-baseline.neon ignores, by file. Lower a number when it gets smaller; never add or raise one. */
     private const PHPSTAN_BASELINE = [
-        'cleancache.php' => 13,
-        'config.php' => 58,
-        'index.php' => 28,
-        'libraries/DisableSimplePieSanitize.php' => 3,
-        'libraries/FileCache.php' => 6,
-        'libraries/HostList.php' => 15,
-        'libraries/HtmlSanitizer.php' => 10,
-        'libraries/HtmlToText.php' => 105,
-        'libraries/JsonLd.php' => 39,
-        'libraries/SafeHttpUrl.php' => 60,
-        'libraries/Srcset.php' => 26,
-        'libraries/content-extractor/ContentExtractor.php' => 434,
-        'libraries/content-extractor/SiteConfig.php' => 165,
-        'libraries/humble-http-agent/HumbleHttpAgent.php' => 254,
-        'libraries/humble-http-agent/HumbleHttpAgentDummy.php' => 19,
-        'libraries/readability/Readability.php' => 294,
-        'makefulltextfeed.php' => 807,
+        'libraries/readability/Readability.php' => 236,
     ];
 
     /** @return string[] the application's own PHP files, relative to app/ */
@@ -602,7 +516,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             . $entry('b.php', "\t\t\tcount: 1\n") . $entry('a.php', "\t\t\tcount: 2\n") . $entry('a.php', "\t\t\tcount: 3\n") . $entry('a.php', '')));
     }
 
-    // ---------------------------------------------------------------- 8. facts that must agree
+    // ---------------------------------------------------------------- 7. facts that must agree
 
     public function testSourceLinksAndReleaseNotesAgreeWithTheBuild(): void
     {

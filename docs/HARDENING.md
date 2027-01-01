@@ -7,6 +7,7 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 - Only `http` and `https` are allowed. No credentials in URLs. Ports limited to 80, 443, 8080 and 8443.
 - Host names are resolved once, and every resolved address must be public. Loopback, private (RFC 1918), link-local (including `169.254.169.254` cloud metadata), CGNAT, multicast, reserved, IPv6 ULA and link-local, and IPv4-mapped/NAT64/6to4 forms of these are refused.
 - The connection is pinned to the checked addresses (`CURLOPT_RESOLVE`), which blocks DNS rebinding. Before each request is sent, on a new connection or one reused from an earlier request to the same host, libcurl's pre-request callback checks that the connection is to one of those addresses, and aborts the transfer if not (not with a proxy, where the connection is to the proxy).
+- Of a file that a feed item only links to (a PDF, an image, audio or video), only the response's headers are read.
 - Every redirect hop is checked again before it is followed. Redirect targets (`Location` headers and meta refresh) are resolved as a browser resolves them (`Uri\WhatWg\Url`), so `\\host\path` is another host and gets checked as one.
 - The transfers of one request share a connection cache and TLS sessions, never DNS answers.
 - TLS certificates are verified.
@@ -18,7 +19,6 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 - nginx and PHP-FPM run as `www-data`, nginx on port 8080 inside the container (no root process), PHP-FPM on a Unix socket only that user can open. nginx serves an allowlist: the three PHP endpoints, the static assets and the licence texts. Everything else, including `/cache`, `/site_config`, `libraries/`, helper scripts, changelogs, config files and any PATH_INFO suffix, is a 404 that never reaches PHP. PHP-FPM workers cannot start processes (`disable_functions`).
 - There is no login, no session and no page that changes anything. Site rules are files that the service can only read.
 - Forwarded headers (`X-Forwarded-Proto` and similar) are trusted only when `trust_forwarded_headers` is set. `public_url` is the canonical base URL when set.
-- JSONP output is disabled by default (`allow_jsonp = false`).
 - Debug output is off (`debug = false`).
 - PHP `display_errors` is off. Errors go to the container log.
 - Response size, redirect, multipage, and entry limits apply (see [Configuration](CONFIGURATION.md#limits-and-timeouts)). Fetch concurrency is capped by `max_parallel_requests`.

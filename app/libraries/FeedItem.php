@@ -43,7 +43,7 @@ final class FeedItem
 
     public function setLink(?string $link): void
     {
-        $safe = FeedWriter::sanitizeHttpUrl($link);
+        $safe = Urls::http($link);
         if ($safe !== '') {
             $this->setElement('link', $safe);
         } else {

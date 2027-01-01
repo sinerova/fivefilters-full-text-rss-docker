@@ -22,7 +22,7 @@ final class LicenceFilesTest extends TestCase
     {
         return [
             'application, AGPL-3.0' => ['license.txt', 'GNU AFFERO GENERAL PUBLIC LICENSE'],
-            'Readability, Bootstrap: Apache-2.0' => ['LICENSE-Apache-2.0.txt', 'Apache License'],
+            'Readability: Apache-2.0' => ['LICENSE-Apache-2.0.txt', 'Apache License'],
             'SimplePie: BSD-3-Clause' => ['libraries/simplepie/LICENSES/BSD-3-Clause.txt', 'Redistributions of source code must retain'],
             'SimplePie src/HTTP/Response.php: MIT' => ['libraries/simplepie/LICENSES/MIT.txt', 'Permission is hereby granted'],
             'Text_LanguageDetect: BSD' => ['libraries/language-detect/LICENSE-BSD-3-Clause.txt', 'Redistributions of source code must retain'],
@@ -120,8 +120,6 @@ final class LicenceFilesTest extends TestCase
             'SimplePie' => ['SimplePie', 'BSD'],
             'Humble HTTP Agent' => ['Humble HTTP Agent', 'AGPL v3'],
             'Text_LanguageDetect' => ['Text_LanguageDetect', 'BSD'],
-            'jQuery' => ['jQuery', 'MIT'],
-            'Bootstrap' => ['Bootstrap', 'Apache License v2'],
         ];
     }
 

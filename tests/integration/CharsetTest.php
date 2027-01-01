@@ -73,26 +73,17 @@ final class CharsetTest extends TestCase
     /** The fixture server cannot send two Content-Type headers, or one without a space. */
     public function testFeedCharacterSetIsThatOfTheLastContentTypeHeader(): void
     {
-        $this->assertSame(1, preg_match('/^function header_charset\(.*?^\}/ms', (string)file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php'), $m));
-        $charset = eval('namespace FeedCharsetTest; ' . $m[0] . ' return header_charset(...);');
         $xml = '(?:application|text)/(?:xml|html|[^;\s]*\+xml)';
-        $this->assertSame('windows-1251', $charset("Content-Type: text/plain; charset=iso-8859-1\r\nContent-Type: application/rss+xml; charset=windows-1251\r\n", $xml));
-        $this->assertSame('windows-1251', $charset("X: y\r\ncontent-type:application/rss+xml;x=1; charset=\" windows-1251 \"\r\n", $xml));
-        $this->assertNull($charset("Content-Type: text/xml; charset=utf-8\r\nContent-Type: text/plain; charset=iso-8859-1\r\n", $xml));
-        $this->assertNull($charset("Content-Type: text/xml\r\n", $xml));
+        $this->assertSame('windows-1251', Charset::named("Content-Type: text/plain; charset=iso-8859-1\r\nContent-Type: application/rss+xml; charset=windows-1251\r\n", $xml));
+        $this->assertSame('windows-1251', Charset::named("X: y\r\ncontent-type:application/rss+xml;x=1; charset=\" windows-1251 \"\r\n", $xml));
+        $this->assertNull(Charset::named("Content-Type: text/xml; charset=utf-8\r\nContent-Type: text/plain; charset=iso-8859-1\r\n", $xml));
+        $this->assertNull(Charset::named("Content-Type: text/xml\r\n", $xml));
     }
 
     /** PHP's header() adds the space, so the fixture server cannot send such a header. */
     public function testContentTypeHeaderWithoutASpaceIsRead(): void
     {
-        $code = '';
-        $source = file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php');
-        foreach (['header_charset', 'convert_to_utf8', 'convert_charset_to_utf8', 'guess_charset'] as $function) {
-            $this->assertSame(1, preg_match('/^function ' . $function . '\(.*?^\}/ms', $source, $m));
-            $code .= $m[0] . "\n";
-        }
-        $convert = eval('namespace CharsetTest; function debug($m) {} ' . $code . 'return convert_to_utf8(...);');
-        $this->assertSame('При', $convert("\xCF\xF0\xE8", "HTTP/1.1 200 OK\r\nContent-Type:text/html;charset=windows-1251\r\nServer: x"));
-        $this->assertSame('При', $convert("\xCF\xF0\xE8", "HTTP/1.1 302 Found\r\nContent-Type: text/html; charset=utf-8\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html; charset=windows-1251\r\n"));
+        $this->assertSame('При', Charset::toUtf8("\xCF\xF0\xE8", "HTTP/1.1 200 OK\r\nContent-Type:text/html;charset=windows-1251\r\nServer: x"));
+        $this->assertSame('При', Charset::toUtf8("\xCF\xF0\xE8", "HTTP/1.1 302 Found\r\nContent-Type: text/html; charset=utf-8\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html; charset=windows-1251\r\n"));
     }
 }

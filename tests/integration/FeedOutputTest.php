@@ -31,7 +31,7 @@ final class FeedOutputTest extends TestCase
         return self::$errorLog;
     }
 
-    /** App copy plus the shipped custom_config.php, laid out as in the image. */
+    /** A copy of the application. */
     public static function setUpBeforeClass(): void
     {
         $dir = sys_get_temp_dir() . '/ftrfeed-' . bin2hex(random_bytes(4));
@@ -41,7 +41,6 @@ final class FeedOutputTest extends TestCase
             $t = $dir . substr($e->getPathname(), strlen(FTR_APP_DIR));
             $e->isDir() ? mkdir($t, 0777, true) : copy($e->getPathname(), $t);
         }
-        copy(dirname(FTR_APP_DIR) . '/docker/custom_config.php', $dir . '/custom_config.php');
         self::$staged = $dir;
     }
 
@@ -155,7 +154,7 @@ PHP);
         $this->assertTrue($ok, 'feed output must parse as XML');
     }
 
-    /** The XSS filter is on by default (custom_config.php), with no xss parameter needed. */
+    /** The XSS filter is on by default, with no xss parameter needed. */
     public function testScriptsAndEventHandlersAreStrippedByDefault(): void
     {
         $xml = self::render('http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml');
@@ -251,31 +250,6 @@ PHP);
         $this->assertCount(2, $items);
         $this->assertNotSame('JSON-LD Headline & More', $items[0]['title']);
         $this->assertSame('', $items[0]['creator']);
-    }
-
-    /** Parser the extractor ended up using by default, read from inside the child process. */
-    private static function defaultParserSeenBy(array $env = array(), array $params = array()): string
-    {
-        $probe = 'register_shutdown_function(function () { echo "\nPROBE:" . SiteConfig::$global_default_parser . "/" . '
-            . '(isset($GLOBALS["extractor"]) ? $GLOBALS["extractor"]->defaultParser : "none"); });';
-        $out = self::render(self::featuresUrl(), $params, array(), $env, 'makefulltextfeed.php', $probe);
-        return preg_match('/PROBE:(\S+)/', $out, $m) ? $m[1] : '';
-    }
-
-    /** 3.9.5: HTML5-PHP is the default parser. */
-    public function testHtml5ParserIsTheDefault(): void
-    {
-        $this->assertSame('html5php/html5php', self::defaultParserSeenBy());
-    }
-
-    public function testDefaultParserCanBeSetBackToLibxml(): void
-    {
-        $this->assertSame('libxml/libxml', self::defaultParserSeenBy(array('ftr_default_parser' => 'libxml')));
-    }
-
-    public function testDefaultParserFallsBackToLibxmlWhenNotAllowed(): void
-    {
-        $this->assertSame('libxml/libxml', self::defaultParserSeenBy(array('ftr_default_parser' => 'bogus')));
     }
 
     /** 3.9: &content=text converts the extracted content to plain text (wrapped at 70). */
@@ -464,7 +438,7 @@ PHP);
 
     public function testHtml5ParserOptionExtractsContent(): void
     {
-        $xml = self::render(self::nastyFeed(), array('parser' => 'html5php'));
+        $xml = self::render(self::nastyFeed());
         $this->assertStringContainsString('First paragraph of a long enough article body', $xml);
         $this->assertStringContainsString('Second paragraph, also long enough', $xml);
         $dom = new DOMDocument();
@@ -473,7 +447,7 @@ PHP);
 
     public function testHtml5ParserKeepsEntitiesAndUtf8(): void
     {
-        $xml = self::render(self::nastyFeed(), array('parser' => 'html5php'));
+        $xml = self::render(self::nastyFeed());
         $this->assertStringContainsString('café', $xml);
         $this->assertStringContainsString('naïve', $xml);
         // The description is HTML inside XML, so a literal ampersand is escaped twice on the wire
@@ -484,7 +458,7 @@ PHP);
 
     public function testHtml5ParserNamespaceAndFormFeedPayloadsAreInert(): void
     {
-        $xml = self::render(self::nastyFeed(), array('parser' => 'html5php'));
+        $xml = self::render(self::nastyFeed());
         $dom = new DOMDocument();
         $this->assertTrue($dom->loadXML($xml));
         $desc = $dom->getElementsByTagName('description');
@@ -502,22 +476,19 @@ PHP);
         }
     }
 
-    public function testHtml5ParserAndLibxmlBothExtractTheSameArticleText(): void
+    /** Earlier versions had a choice of parser, rules in the URL and JSONP. Addresses that ask for them keep working. */
+    public function testParametersOfEarlierVersionsAreIgnored(): void
     {
-        $a = self::render(self::nastyFeed(), array('parser' => 'html5php'));
-        $b = self::render(self::nastyFeed(), array('parser' => 'libxml'));
-        foreach (array($a, $b) as $xml) {
-            $this->assertStringContainsString('First paragraph of a long enough article body', $xml);
-            $this->assertStringContainsString('Final paragraph with ordinary content', $xml);
+        $withoutSelfLinks = static fn(string $out): string => (string)preg_replace('~<atom:link [^>]*rel="(self|related)"[^>]*></atom:link>\R?~', '', $out);
+        $expected = $withoutSelfLinks(self::render(self::nastyFeed()));
+        foreach (array(array('parser' => 'libxml'), array('siteconfig' => 'body: //nothing'), array('callback' => 'f')) as $params) {
+            $out = self::render(self::nastyFeed(), $params);
+            $this->assertSame($expected, $withoutSelfLinks($out), (string)json_encode($params));
+            $this->assertStringNotContainsString((string)key($params) . '=', $out);
         }
+        $this->assertJson(self::render(self::nastyFeed(), array('format' => 'json', 'callback' => 'f')));
     }
 
-    public function testHtml5ParserIsRejectedWhenNotAllowedByConfig(): void
-    {
-        // allowed_parsers is a server setting; an unlisted value falls back to the default parser.
-        $xml = self::render(self::nastyFeed(), array('parser' => 'nonexistent'));
-        $this->assertStringContainsString('First paragraph of a long enough article body', $xml);
-    }
     public function testDcIdentifierIsPerItemNotStaleFromPreviousItem(): void
     {
         $feed = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/identifier-feed.xml';
@@ -589,49 +560,6 @@ PHP);
     {
         $xml = self::render('http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml');
         $this->assertDoesNotMatchRegularExpression('/<(og|twitter):/', $xml);
-    }
-
-    public function testJsonpIsDisabledByDefault(): void
-    {
-        $out = self::render(
-            'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml',
-            array('format' => 'json', 'callback' => 'ftrCb')
-        );
-        $this->assertStringStartsNotWith('ftrCb(', $out, 'JSONP must be disabled by default');
-        $this->assertStringContainsString('JSONP', $out);
-    }
-
-    public function testJsonpWhenExplicitlyEnabledValidatesCallbackStrictly(): void
-    {
-        $feedUrl = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
-        $env = array('ftr_allow_jsonp' => 'true');
-
-        $out = self::render($feedUrl, array('format' => 'json', 'callback' => 'ns.ftrCb_1'), array(), $env);
-        $this->assertStringStartsWith('ns.ftrCb_1(', $out);
-        $this->assertStringEndsWith(');', rtrim($out));
-        $inner = substr(trim($out), strlen('ns.ftrCb_1('), -2);
-        $doc = json_decode($inner, true);
-        $this->assertIsArray($doc, 'JSONP payload must be valid JSON');
-        $this->assertSame('Item ü & one', $doc['rss']['channel']['item']['title']);
-
-        // Old regex allowed arbitrary JS expressions inside quoted bracket notation: foo["x"+alert(1)+""]
-        $bypass = 'foo["x"+alert(1)+""]';
-        $bad = self::render($feedUrl, array('format' => 'json', 'callback' => $bypass), array(), $env);
-        $this->assertStringNotContainsString('alert(1)', $bad);
-        $this->assertStringContainsString('Invalid JSONP callback', $bad);
-
-        $bad2 = self::render($feedUrl, array('format' => 'json', 'callback' => 'alert(1)//'), array(), $env);
-        $this->assertStringContainsString('Invalid JSONP callback', $bad2);
-    }
-
-    /** The cache holds the JSON without its callback, so each request gets its own. */
-    public function testCachedJsonpIsSentWithTheCallbackOfTheRequest(): void
-    {
-        $feedUrl = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
-        foreach (array('cbOne', 'cbTwo') as $callback) {
-            $out = self::render($feedUrl, array('format' => 'json', 'callback' => $callback), array(), array('ftr_allow_jsonp' => 'true'));
-            $this->assertStringStartsWith("$callback(", $out);
-        }
     }
 
     public function testDebugOutputIsOffUnlessTheConfigTurnsItOn(): void
@@ -773,7 +701,7 @@ PHP);
         $this->assertStringNotContainsString('https://localhost', $xml, 'untrusted X-Forwarded-Proto must not flip scheme to https');
     }
 
-    /** Request parameters that change the output. Add the parameter here when you add one (and to the cache id in makefulltextfeed.php). */
+    /** Request parameters that change the output. Add the parameter here when you add one. */
     public static function outputChangingParameters(): array
     {
         return [
@@ -785,7 +713,6 @@ PHP);
             'format=json' => [['format' => 'json']],
             'format=simplejson' => [['format' => 'simplejson']],
             'use_extracted_title=1' => [['use_extracted_title' => '1']],
-            'parser=libxml' => [['parser' => 'libxml']],
             'lang=0' => [['lang' => '0']],
             'exc=1' => [['exc' => '1']],
             'max=1' => [['max' => '1']],
@@ -793,24 +720,26 @@ PHP);
     }
 
     /**
-     * Request parameters that makefulltextfeed.php reads and that the cache test below does not exercise.
+     * Request parameters that the application reads and that the cache test below does not exercise.
      * A parameter listed in neither place fails testEveryRequestParameterIsClassified: decide whether it
-     * changes the output, and if it does, add it to outputChangingParameters() and to the cache id.
+     * changes the output, and if it does, add it to outputChangingParameters(). What Request has is in the cache id.
      */
     private const OTHER_PARAMETERS = [
         'url' => 'in the cache id', 'key' => 'key_index is in the cache id', 'hash' => 'key_index', 'key_redirect' => 'key_index',
-        'siteconfig' => 'user_submitted_config is in the cache id', 'accept' => 'in the cache id', 'html' => 'sets accept',
+        'accept' => 'in the cache id', 'html' => 'sets accept',
         'use_effective_url' => 'in the cache id', 'links' => 'in the cache id; no fixture has anchors, so the cache test cannot see it',
         'l' => 'alias of lang', 'inputhtml' => 'disables the cache', 'debug' => 'debug output',
-        'proxy' => 'changes the fetch route only', 'callback' => 'JSONP wrapper, applied outside the cache',
+        'proxy' => 'changes the fetch route only',
     ];
 
     public function testEveryRequestParameterIsClassified(): void
     {
-        preg_match_all('~\$_(?:REQUEST|GET|POST)\[\s*[\'"](\w+)[\'"]\s*\]~', (string)file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php'), $m);
+        $source = file_get_contents(FTR_APP_DIR . '/libraries/Request.php') . file_get_contents(FTR_APP_DIR . '/libraries/Service.php');
+        preg_match_all('~\$(?:q|query|this->query)\[\'(\w+)\'\]~', $source, $m);
+        $this->assertGreaterThan(20, count(array_unique($m[1])), 'the parameters were found');
         $exercised = array_map(static fn($k) => explode('=', $k)[0], array_keys(self::outputChangingParameters()));
         $unclassified = array_diff(array_unique($m[1]), $exercised, array_keys(self::OTHER_PARAMETERS));
-        $this->assertSame([], array_values($unclassified), 'New request parameter: add it to outputChangingParameters() if it changes the output (and to the cache id in makefulltextfeed.php), else to OTHER_PARAMETERS with the reason.');
+        $this->assertSame([], array_values($unclassified), 'New request parameter: add it to outputChangingParameters() if it changes the output, else to OTHER_PARAMETERS with the reason.');
     }
 
     /** A response cached for one set of parameters must never be served for another (stale or wrong output). */
@@ -823,7 +752,7 @@ PHP);
         $fresh = self::render(self::featuresUrl(), $params);
         // The self and subscribe links echo the request URL, so parameters the config ignores (xss=0 with a fixed xss_filter) differ there only.
         $withoutSelfLinks = static fn(string $out): string => preg_replace('~<atom:link [^>]*rel="(self|related)"[^>]*></atom:link>\R?~', '', $out);
-        $this->assertSame($withoutSelfLinks($fresh), $withoutSelfLinks($afterWarmCache), 'The cache id in makefulltextfeed.php must include every parameter that changes the output.');
+        $this->assertSame($withoutSelfLinks($fresh), $withoutSelfLinks($afterWarmCache), 'The cache id must include every parameter that changes the output.');
     }
 
     public function testEndpointRssIsReadableBySimplePie(): void
@@ -978,14 +907,13 @@ PHP);
     {
         $url = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/article.html';
         $config = self::$staged . '/custom_config.php';
-        $shipped = (string)file_get_contents($config);
         try {
             foreach (array('array()', "'direct'") as $i => $direct) {
-                file_put_contents($config, $shipped . "\n\$options->proxy_servers = array('direct' => $direct); \$options->proxy = 'direct';\n");
+                file_put_contents($config, "<?php \$options->proxy_servers = array('direct' => $direct); \$options->proxy = 'direct';");
                 $this->assertStringContainsString('First paragraph', self::render("$url?proxy=$i"), $direct);
             }
         } finally {
-            file_put_contents($config, $shipped);
+            unlink($config);
         }
     }
 

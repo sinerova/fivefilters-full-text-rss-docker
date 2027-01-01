@@ -14,7 +14,7 @@ A hardened, self-hosted Docker image of [FiveFilters Full-Text RSS](https://www.
 
 [Quick start](#quick-start) · [Usage](#usage) · [FreshRSS](#use-it-with-freshrss) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/HARDENING.md) · [License](#license)
 
-<img src="docs/screenshot.png" alt="The Full-Text RSS web UI: enter a feed or page URL, choose options, and create a full-text feed" width="760">
+<img src="docs/screenshot.png" alt="The Full-Text RSS page: a form with the address of a feed or web page, a few options, and a button that creates the feed" width="760">
 
 </div>
 
@@ -64,7 +64,7 @@ Then open <http://localhost:8080>.
 | --- | --- |
 | `/makefulltextfeed.php?url=<feed or page>` | A full-text RSS 2.0 feed |
 | `/extract.php?url=<page>` | The extracted article, as JSON |
-| `/` | A web UI that builds feed URLs for you |
+| `/` | A form that makes a feed for you |
 
 ```text
 http://localhost:8080/makefulltextfeed.php?url=https://example.org/feed.xml&max=10
@@ -89,7 +89,7 @@ Most setups need none of these environment variables:
 | Variable | Default | Description |
 | --- | --- | --- |
 | `ftr_allowed_hosts` | empty | Comma-separated hosts (with their subdomains) the service may fetch. Empty allows any public host. |
-| `ftr_<option>` | | Any other scalar option from [`app/config.php`](app/config.php), such as `ftr_max_entries`. |
+| `ftr_<option>` | | Any other option of [`app/config.php`](app/config.php) that is not a list, such as `ftr_max_entries`. |
 
 | Path in the container | Purpose |
 | --- | --- |
@@ -110,7 +110,7 @@ This is a maintained fork of that discontinued image, which ran PHP 5 as root. S
 
 - The container listens on port **8080**, and `compose.yml` publishes it on `127.0.0.1` only.
 - The cache volume is mounted at `/var/www/html/cache` (it was `.../cache/rss`). `./custom` is unchanged.
-- Feeds have 10 items by default and 25 at most (they had 200 and 1000), and JSONP is off.
+- Feeds have 10 items by default and 25 at most (they had 200 and 1000), and JSONP is gone.
 
 Full list, and every change from upstream: [docs/MIGRATION.md](docs/MIGRATION.md).
 

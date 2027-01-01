@@ -1,0 +1,89 @@
+<?php
+declare(strict_types=1);
+
+/** What to make a feed of: a feed, or a page, which becomes a feed with one item. */
+final readonly class Channel
+{
+    /** @param list<Entry> $entries */
+    private function __construct(
+        public bool $isPage,
+        public string $title,
+        public string $description,
+        public string $link,
+        public ?string $language,
+        public ?string $image,
+        public ?int $ttl,
+        public array $entries,
+    ) {
+    }
+
+    public static function ofPage(string $url): self
+    {
+        return new self(true, '', self::plain("Content extracted from $url"), $url, null, null, null, [new Entry($url, null)]);
+    }
+
+    /** The feed in $response, or null if it has none. SimplePie gets the text only, so it never opens a connection or a file. */
+    public static function ofFeed(Response $response, int $max): ?self
+    {
+        // Its clean-up of HTML is ours: HtmlSanitizer, with the options and the site's rules.
+        $sanitize = new class extends \SimplePie\Sanitize {
+            /** @param string $data */
+            public function sanitize($data, $type, $base = ''): string
+            {
+                return $data;
+            }
+        };
+        $feed = new \SimplePie\SimplePie();
+        $feed->get_registry()->register(\SimplePie\Sanitize::class, $sanitize::class, true);
+        $feed->sanitize = $sanitize;
+        $feed->enable_cache(false);
+        $feed->set_stupidly_fast(true);
+        $feed->enable_order_by_date(false);
+        $feed->set_url_replacements([]);
+        $feed->set_raw_data($response->body);
+        // A character set named for XML (or for a feed sent as HTML) comes before the one that the feed declares.
+        $charset = Charset::named($response->headers, '(?:application|text)/(?:xml|html|[^;\s]*\+xml)');
+        if ($charset !== null) {
+            $feed->set_input_encoding($charset);
+        }
+        if (!@$feed->init()) {
+            return null;
+        }
+        $ttl = $feed->get_channel_tags(\SimplePie\SimplePie::NAMESPACE_RSS_20, 'ttl');
+        return new self(
+            isPage: false,
+            title: self::plain($feed->get_title()),
+            description: self::plain($feed->get_description()),
+            link: (string)$feed->get_link(),
+            language: $feed->get_language(),
+            image: $feed->get_image_url(),
+            ttl: $ttl === null ? null : (int)self::text($ttl[0]['data'] ?? null),
+            entries: array_map(static fn(\SimplePie\Item $item) => new Entry((string)$item->get_permalink(), $item), array_values($feed->get_items(0, $max))),
+        );
+    }
+
+    /** A value that SimplePie gives as it found it. */
+    public static function text(mixed $value): string
+    {
+        return is_string($value) ? trim($value) : '';
+    }
+
+    /** Text that a reader may show as HTML, without tags. */
+    public static function plain(?string $text): string
+    {
+        return trim(HtmlSanitizer::stripTags(htmlspecialchars_decode((string)$text, ENT_QUOTES)));
+    }
+}
+
+/** An item of a feed, or a page (without $item). */
+final readonly class Entry
+{
+    /** The address, or '' if it has none that we can fetch. */
+    public string $url;
+
+    public function __construct(public string $permalink, public ?\SimplePie\Item $item)
+    {
+        // SimplePie encodes the colons in a path, and some sites expect them as they are.
+        $this->url = Urls::http(str_replace('%3A', ':', htmlspecialchars_decode(trim($permalink))));
+    }
+}

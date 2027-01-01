@@ -189,7 +189,6 @@ final class SafeHttpUrlTest extends TestCase
      */
     public function testBackslashLinkResolvesToAnotherHostThatTheChecksSee(): void
     {
-        require_once FTR_APP_DIR . '/libraries/HostList.php';
         $evil = Uri\WhatWg\Url::parse('\\\\evil.com\\x', Uri\WhatWg\Url::parse('http://127.0.0.1:8082/page'))->toAsciiString();
         $this->assertSame('http://evil.com/x', $evil);
         $this->assertFalse(HostList::urlMatches($evil, array('127.0.0.1')), 'not in allowed_hosts');

@@ -105,17 +105,17 @@ http "$BASE/makefulltextfeed.php?url=http://10.0.0.5/" >/dev/null
 check "blocked body is generic" '[ "$(ex "cat /tmp/body")" = "This URL cannot be fetched" ]'
 check "extract.php rejects loopback with 400" '[ "$(http "$BASE/extract.php?url=http://127.0.0.1/")" = 400 ]'
 check "array url query parameter returns 400 not 500" '[ "$(http "$BASE/makefulltextfeed.php?url[]=http://example.com")" = 400 ]'
-check "static files are served" '[ "$(http $BASE/css/bootstrap.min.css)" = 200 ] && [ "$(http $BASE/js/index.js)" = 200 ] && [ "$(http $BASE/images/agplv3.png)" = 200 ]'
+check "static files are served" '[ "$(http $BASE/css/index.css)" = 200 ] && [ "$(http $BASE/css/feed.css)" = 200 ]'
 check "licence texts and robots.txt are served" '[ "$(http $BASE/robots.txt)" = 200 ] && [ "$(http $BASE/license.txt)" = 200 ] && [ "$(http $BASE/LICENSE-Apache-2.0.txt)" = 200 ]'
 check "feed.xsl is served as XSLT" 'headers $BASE/css/feed.xsl | grep -qix "Content-Type: application/xslt+xml"'
 
 # Internal state, bundled libraries, internal scripts, version-disclosing files, and PATH_INFO variants of
 # every PHP file: none reaches PHP or is served as a file.
 for p in /cache/ /cache/rss/ /site_config/ /site_config/standard/ /libraries/ /libraries/simplepie/autoloader.php \
-  /cleancache.php /config.php /custom_config.php /custom_index.php /custom_init.php /ubuntu-16.04.pp /changelog.txt \
+  /cleancache.php /config.php /bootstrap.php /libraries/Service.php /custom_config.php /custom_index.php /custom_init.php /ubuntu-16.04.pp /changelog.txt \
   /UPDATING.txt /README.txt /README.md /admin /admin/ /admin/login.php /index.php/x /config.php/x \
   /cleancache.php/x /custom_config.php/x /makefulltextfeed.php/x /extract.php/x /INDEX.PHP /Config.php /css/../config.php /css/%2e%2e/config.php \
-  /.git/config; do
+  /js/index.js /images/agplv3.png /css/bootstrap.min.css /.git/config; do
   check "$p is not served (404, no PHP source)" "unserved '$p'"
 done
 check "the FPM ping is not on the public port" '[ "$(http $BASE/fpm-ping)" = 404 ]'
@@ -123,7 +123,7 @@ check "the FPM ping is not on the public port" '[ "$(http $BASE/fpm-ping)" = 404
 check "index.php sends the security headers once, and a CSP" 'h=$(headers $BASE/index.php); [ "$(echo "$h" | grep -ci "^X-Frame-Options: DENY$")" = 1 ] && [ "$(echo "$h" | grep -ci "^X-Content-Type-Options: nosniff$")" = 1 ] && echo "$h" | grep -qix "Referrer-Policy: no-referrer" && echo "$h" | grep -qi "^Content-Security-Policy:"'
 check "static files and 404s send the security headers" 'headers $BASE/css/feed.css | grep -qix "X-Frame-Options: DENY" && headers $BASE/config.php | grep -qix "X-Content-Type-Options: nosniff"'
 check "no version in the Server header, no X-Powered-By" 'h=$(headers $BASE/index.php); echo "$h" | grep -qx "Server: nginx" && ! echo "$h" | grep -qi "^X-Powered-By"'
-check "HTML, CSS and XSLT are compressed" 'for u in /index.php /css/bootstrap.min.css /css/feed.xsl; do headers "$BASE$u" --compressed | grep -qix "Content-Encoding: gzip" || exit 1; done'
+check "HTML, CSS and XSLT are compressed" 'for u in /index.php /css/feed.css /css/feed.xsl; do headers "$BASE$u" --compressed | grep -qix "Content-Encoding: gzip" || exit 1; done'
 check "XML and JSON responses are compressed (configuration)" 't=$(ex "nginx -e stderr -T 2>/dev/null" | tr -s " \n" "  " | grep -o "gzip_types [^;]*"); for type in application/rss+xml application/xml text/xml application/json; do echo "$t " | grep -q " $type " || exit 1; done'
 check "a request body over 1 MiB is refused" '[ "$(ex "head -c 1100000 /dev/zero | curl -s -o /dev/null -w %{http_code} --data-binary @- $BASE/index.php")" = 413 ]'
 

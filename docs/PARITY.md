@@ -34,7 +34,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 | --- | --- | --- |
 | PHP 8 warnings in ContentExtractor | **already present** | No diagnostics from any fixture or live request. The integration harness fails a test on any PHP diagnostic. |
 | Improved JSON-LD extraction | **ported** | See 3.9.7. |
-| Minor improvements and API parameter description updates | **ported** | The parameter table in `index.php` documents `content=text`. |
+| Minor improvements and API parameter description updates | **ported** | The parameters are documented in `docs/CONFIGURATION.md`. |
 
 ## 3.9.9 (2021-02-26) and 3.9.8 (2021-02-13)
 
@@ -71,9 +71,9 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 
 | Upstream change | Status | Notes and tests |
 | --- | --- | --- |
-| Character encoding: bundled HTML5-PHP is the default parser | **ported** | New `$options->default_parser`, `html5php` by default (PHP's `Dom\HTMLDocument` since HTML5-PHP was removed). It is a behaviour change: set `default_parser` to `libxml` (or `parser: libxml` in a site config, or `&parser=libxml`) for the old behaviour. `testHtml5ParserIsTheDefault`, `testDefaultParserCanBeSetBackToLibxml`, `testDefaultParserFallsBackToLibxmlWhenNotAllowed`. *Live*: 7 real feeds, old image vs new, same items and failures, content size within 4%. |
+| Character encoding: bundled HTML5-PHP is the default parser | **ported** | PHP's HTML5 parser (`Dom\HTMLDocument`) is the only one since 2027-01-01. It reads every page, whatever `&parser=`, a site rule's `parser:` or an older `custom_config.php` says. `testParametersOfEarlierVersionsAreIgnored`. *Live*, when it became the default: 7 real feeds, old image vs new, same items and failures, content size within 4%. |
 | RSS preview broken in Firefox | **skipped** | Not reproducible without a browser. The preview stylesheet is unchanged. The response CSP (`style-src 'self'`) was set during hardening. |
-| Google Alert feeds: meta refresh handling | **ported** | `HumbleHttpAgent::parseMetaRefresh()`: any attribute order, multi-digit and decimal delays, `url=` in any case, quoted URLs, comments ignored, only the first 128 KiB scanned. Upstream's exact change is not documented. `MetaRefreshTest`. |
+| Google Alert feeds: meta refresh handling | **ported** | `HttpClient::parseMetaRefresh()`: any attribute order, multi-digit and decimal delays, `url=` in any case, quoted URLs, comments ignored, only the first 128 KiB scanned. Upstream's exact change is not documented. `MetaRefreshTest`. |
 | srcset relative URLs rewritten to absolute | **ported** | New `Srcset` class replaces 3.8's removal. Parses candidates per the HTML rules (URLs may contain commas), keeps only http(s) URLs and valid `1x` / `100w` descriptors, caps length and count. Also applied to `<picture><source>`. `SrcsetTest`, `testRelativeSrcsetIsRewrittenToAbsoluteUrls`, `testSrcsetWithDangerousSchemeIsNeverEmitted`. |
 | `&xss=0` disables XSS filtering in extract.php | **skipped, by design** | The filter cannot be switched off by a request in this fork (`xss_filter: true`). `testExplicitXssZeroDoesNotDisableTheFilter`. |
 | Default User-Agent strings updated | **ported** | Chrome/60 became Chrome/131 (Chrome freezes the minor parts of its UA string). The feed UA is now `PHP/<major.minor>`. |
@@ -87,7 +87,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 
 | Upstream change | Status | Notes and tests |
 | --- | --- | --- |
-| Removed `each()` calls | **already present** | None in `app/` outside vendored minified JavaScript. |
+| Removed `each()` calls | **already present** | None in `app/`. |
 | Gumbo whitespace in `<pre><code>` | **N/A** | The Gumbo extension is not in the image. The Gumbo branch of Readability also lost its `HTML-ENTITIES` round trip, which decoded `&lt;` back into markup. |
 | `ubuntu-16.04.pp` replaced by `ubuntu-18.04.pp` | **N/A** | |
 | `&content=text80` sets the text width | **ported** | `&content=text<N>`, N from 20 to 500. `HtmlToTextTest`, `testContentText80WrapsAt80`. |
@@ -101,7 +101,7 @@ Status key: **ported** (new here), **already present** (the fork already behaved
 
 | Finding | Fix |
 | --- | --- |
-| JSONP responses were sent without `Content-Type` and `X-Content-Type-Options` (the callback was echoed before the headers). Only matters if `allow_jsonp` is enabled. | Output is buffered so headers go first. Caught by the new diagnostics check (`PHP Warning: headers already sent`). |
+| JSONP responses were sent without `Content-Type` and `X-Content-Type-Options` (the callback was echoed before the headers). | Output was buffered so headers went first; JSONP was removed on 2027-01-01. Caught by the new diagnostics check (`PHP Warning: headers already sent`). |
 | Shipped result caching meant integration tests shared cached output. | The test harness clears the staged cache before each test. |
 | Fixable HIGH findings in the base image (57, in the MIT krb5 libraries and `libzstd1`). | Base image digest bumped (same PHP 8.4.28; the digest is the multi-platform index, with `linux/amd64` and `linux/arm64/v8`) and `libzstd1` upgraded at build time. Trivy (amd64 image) now reports none. The arm64 build was not run here. |
 | `apc` and `smart_cache` were `true` in the config but APCu is not in the image. | Both options and their code were removed. A custom config that still sets them keeps working; they have no effect. |

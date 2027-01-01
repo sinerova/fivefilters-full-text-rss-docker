@@ -215,6 +215,14 @@ switch ($path) {
         echo '<html><body><p>AE=' . htmlspecialchars($ae, ENT_QUOTES, 'UTF-8') . '</p></body></html>';
         return true;
 
+    case '/big.pdf':
+        header('Content-Type: application/pdf');
+        for ($i = 0; $i < 320 && !connection_aborted(); $i++) {
+            echo str_repeat('x', 65536);
+            flush();
+        }
+        return true;
+
     case '/gzip-empty.pdf':
         header('Content-Type: application/pdf');
         header('Content-Encoding: gzip');

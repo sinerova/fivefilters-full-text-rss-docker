@@ -1,12 +1,11 @@
 <?php
+declare(strict_types=1);
+
 // Full-Text RSS: Simple extraction - results in JSON
 // Author: Keyvan Minoukadeh
 // Copyright (c) 2014 Keyvan Minoukadeh
 // License: AGPLv3
-// Version: 3.3
-// Date: 2014-05-07
 // More info: http://fivefilters.org/content-only/
-// Help: http://help.fivefilters.org
 
 /*
 This program is free software: you can redistribute it and/or modify
@@ -23,38 +22,14 @@ You should have received a copy of the GNU Affero General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Usage
-// -----
-// Request this file passing it a web page URL in the querystring: extract.php?url=example.org
-// You can use GET and POST requests.
-// You'll get a simple JSON response:
-/*
-HTTP/1.0 200 OK
-{
-    "title": "Blowing Smoke with Boxing's Big Voice",	
-    "content" <div><p>Content here</p><p>More content</p></div>",
-    "author": "Rafi Kohan",
-    "excerpt": "Short extract from the beginning of the article.",
-    "language": "en",
-    "url": "http://example.org/article.html",
-    "effective_url": "http://example.org/article.html",
-    "date": "2014-05-10"
+// Usage: extract.php?url=example.org/article.html, with the address of a page, as a GET or POST request.
+// The answer is a JSON object with the title, content, author, excerpt, date, language and more.
+// The parameters are in docs/CONFIGURATION.md.
+
+require __DIR__ . '/bootstrap.php';
+$options = Options::load();
+if (is_file(__DIR__ . '/custom_init.php')) {
+    require __DIR__ . '/custom_init.php';
 }
-*/
-
-define('_FF_FTR_MODE', 'simple');
-
-// Don't process URL as feed
-$_POST['accept'] = 'html';
-// JSON output only
-$_POST['format'] = 'json';
-// Enable excerpts
-$_POST['summary'] = '1';
-// Guess language if it's not already marked up
-$_POST['lang'] = '2';
-// Don't produce result if extraction fails
-// Additional meta elements might still be useful (e.g. og/twitter elements),
-// so we're commeting this out from FTR 3.7
-//$_POST['exc'] = '1';
-
-require 'makefulltextfeed.php';
+// A page, never a feed, as JSON with an excerpt, and a guess of the language if the page does not declare it.
+Service::answer($options, ['accept' => 'html', 'format' => 'json', 'summary' => '1', 'lang' => '2'] + $_POST + $_GET, true);

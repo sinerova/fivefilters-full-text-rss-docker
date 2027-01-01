@@ -5,24 +5,22 @@ This repository has several parts, and each has its own licence. The image carri
 | Part | Licence | Where |
 | --- | --- | --- |
 | Full-Text RSS application (fork of FiveFilters v3.8) | **GNU AGPL v3 or later** | `app/` (see [`app/license.txt`](../app/license.txt); the same text is in the root [`LICENSE`](../LICENSE)) |
-| Shipped settings, `docker/custom_config.php` | **GNU AGPL v3 or later** (it is a modified copy of `app/config.php`) | `docker/` |
 | Documentation and tests (`docs/`, `tests/`, `Readme.md`, `AGENTS.md`), except `docs/calls.http` | **GNU AGPL v3 or later** (root [`LICENSE`](../LICENSE)) | `docs/`, `tests/`, repository root |
-| Docker wrapper files (`Dockerfile`, `compose.yml`, `docker-bake.hcl`, the rest of `docker/`), and `docs/calls.http` from the original repository | **MIT** ([`LICENSE-MIT`](../LICENSE-MIT)) | repository root, `docker/`, `docs/` |
+| Docker wrapper files (`Dockerfile`, `compose.yml`, `docker-bake.hcl`, `docker/`), and `docs/calls.http` from the original repository | **MIT** ([`LICENSE-MIT`](../LICENSE-MIT)) | repository root, `docker/`, `docs/` |
 | Site rules (`fivefilters/ftr-site-config`, pinned commit) | CC0 1.0, per upstream | fetched at build time |
-| Bundled libraries | Each keeps its own licence | `app/libraries/*/`, `app/css/`, `app/js/` |
+| Bundled libraries | Each keeps its own licence | `app/libraries/*/` |
 
 ## Notes
 
-- The root [`LICENSE`](../LICENSE) is the GNU AGPL v3. It covers the application, the shipped settings, and the documentation and tests. The MIT licence (Fraunhofer FKIE 2017) in [`LICENSE-MIT`](../LICENSE-MIT) covers the Docker wrapper files and `docs/calls.http` from the original repository only. Neither file changes the licence of a bundled component.
+- The root [`LICENSE`](../LICENSE) is the GNU AGPL v3. It covers the application, and the documentation and tests. The MIT licence (Fraunhofer FKIE 2017) in [`LICENSE-MIT`](../LICENSE-MIT) covers the Docker wrapper files and `docs/calls.http` from the original repository only. Neither file changes the licence of a bundled component.
 - If you run a modified version of the AGPL application for other users over a network, AGPL section 13 requires you to offer them the source of your modified version. The web UI links to this repository; if you modify the code, change those links in `app/index.php` to point to your own source.
 - This project is not affiliated with fivefilters.org.
 
 ## Bundled components
 
 - SimplePie 1.9.0 (`app/libraries/simplepie/`): BSD-3-Clause, and MIT for `src/HTTP/Response.php` (PHP-FIG). Texts in `LICENSES/`, as shipped upstream.
-- Apache-2.0 components: Readability (`app/libraries/readability/Readability.php`) and Bootstrap 2.0.3 (`app/css/`, `app/js/`). Licence text: [`app/LICENSE-Apache-2.0.txt`](../app/LICENSE-Apache-2.0.txt). Files changed in this fork say so in their header.
+- Readability (`app/libraries/readability/Readability.php`): Apache-2.0. Licence text: [`app/LICENSE-Apache-2.0.txt`](../app/LICENSE-Apache-2.0.txt). The header says what this fork changed.
 - Text_LanguageDetect (`app/libraries/language-detect/`), code and data (`lang.dat`, `unicode_blocks.dat`): BSD (`LICENSE-BSD-3-Clause.txt`). Upstream's references point to both the 2-clause and the 3-clause wording, and the bundled 3-clause text meets either. The training text behind `lang.dat` is of unknown origin; the file holds only 3-character frequency statistics. See `NOTICE.md` there.
-- jQuery 1.7.2 (`app/js/jquery.min.js`): MIT. The file keeps its copyright header, which is what jQuery's licence asks for.
 
 Versions and sources: [LIBRARIES.md](LIBRARIES.md).
 

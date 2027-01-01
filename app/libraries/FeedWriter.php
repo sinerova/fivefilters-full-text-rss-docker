@@ -7,12 +7,6 @@ declare(strict_types=1);
  * Collects the channel and its items, and writes them as RSS 2.0 or JSON.
  */
 
-require_once __DIR__ . '/FeedItem.php';
-
-const RSS2 = 1;
-const JSON = 2;
-const JSONP = 3;
-
 /** @phpstan-import-type Attributes from FeedItem */
 final class FeedWriter
 {
@@ -28,7 +22,6 @@ final class FeedWriter
         'content' => 'description',
     ];
 
-    private bool $simpleJson = false;
     /** @var list<FeedItem> */
     private array $items = [];
     private string $title = '';
@@ -40,20 +33,6 @@ final class FeedWriter
     private string $xsl = '';
     /** @var array<string, array<string, string>> attributes of the atom:link elements, by rel */
     private array $links = ['self' => [], 'alternate' => [], 'related' => []];
-
-    public function __construct(private int $format = RSS2)
-    {
-    }
-
-    public function setFormat(int $format): void
-    {
-        $this->format = $format;
-    }
-
-    public function enableSimpleJson(): void
-    {
-        $this->simpleJson = true;
-    }
 
     public function setTitle(string $title): void
     {
@@ -67,7 +46,7 @@ final class FeedWriter
 
     public function setLink(string $link): void
     {
-        $this->link = self::sanitizeHttpUrl($link);
+        $this->link = Urls::http($link);
     }
 
     public function setTtl(int $ttl): void
@@ -77,7 +56,7 @@ final class FeedWriter
 
     public function setImage(string $title, string $link, string $url): void
     {
-        $this->image = ['title' => $title, 'link' => self::sanitizeHttpUrl($link), 'url' => self::sanitizeHttpUrl($url)];
+        $this->image = ['title' => $title, 'link' => Urls::http($link), 'url' => Urls::http($url)];
     }
 
     public function setXsl(string $xsl): void
@@ -103,46 +82,13 @@ final class FeedWriter
     /** @param array<string, string> $attributes */
     private function setAtomLink(string $rel, string $url, array $attributes): void
     {
-        $href = self::sanitizeHttpUrl($url);
+        $href = Urls::http($url);
         $this->links[$rel] = $href === '' ? [] : ['href' => $href, 'rel' => $rel] + $attributes;
-    }
-
-    public function createNewItem(): FeedItem
-    {
-        return new FeedItem();
     }
 
     public function addItem(FeedItem $item): void
     {
         $this->items[] = $item;
-    }
-
-    /**
-     * Sends the headers and the feed body.
-     */
-    public function generateFeed(): void
-    {
-        $type = match ($this->format) {
-            JSON => 'application/json',
-            JSONP => 'application/javascript',
-            default => 'text/xml',
-        };
-        header("Content-type: $type; charset=UTF-8");
-        // line prevents Chrome 20 prompting download
-        // used by Google: https://news.google.com/news/feeds?ned=us&topic=b&output=rss
-        header('X-content-type-options: nosniff');
-        echo $this->format === RSS2
-            ? $this->rssDocument()
-            : json_encode($this->simpleJson ? $this->simpleDocument() : $this->jsonDocument(), JSON_INVALID_UTF8_SUBSTITUTE);
-    }
-
-    /**
-     * Accept only http:// or https:// URLs without control characters.
-     */
-    public static function sanitizeHttpUrl(mixed $url): string
-    {
-        $url = is_string($url) ? trim($url, " \t\r\n\0\x0B") : '';
-        return preg_match('/^https?:\/\/[^\x00-\x1f\x7f]+$/iD', $url) === 1 ? $url : '';
     }
 
     /**
@@ -217,27 +163,19 @@ final class FeedWriter
         return $xml . "</channel>\n</rss>";
     }
 
-    /**
-     * { "rss": { "@attributes": {"version": "2.0"}, "channel": {...} } }
-     *
-     * @return array{rss: array{'@attributes': array{version: string}, channel: object}}
-     */
-    public function jsonDocument(): array
+    /** { "rss": { "@attributes": {"version": "2.0"}, "channel": {...} } } */
+    public function jsonDocument(): string
     {
         $channel = $this->channel();
         $items = array_map(static fn(FeedItem $item) => (object)$item->buildJson(), $this->items);
         if ($items !== []) {
             $channel['item'] = count($items) === 1 ? $items[0] : $items;
         }
-        return ['rss' => ['@attributes' => ['version' => '2.0'], 'channel' => (object)$channel]];
+        return self::json(['rss' => ['@attributes' => ['version' => '2.0'], 'channel' => $channel]]);
     }
 
-    /**
-     * Reduced JSON used by the "simple" mode: fields of the first item only.
-     *
-     * @return array<string, mixed>
-     */
-    private function simpleDocument(): array
+    /** The JSON of extract.php: fields of the first item only. */
+    public function articleDocument(): string
     {
         $item = isset($this->items[0]) ? $this->items[0]->buildJson() : [];
         $simple = array_map(static fn(?string $element) => $item[$element ?? ''] ?? null, self::SIMPLE_JSON);
@@ -253,6 +191,12 @@ final class FeedWriter
         if (is_string($date)) {
             $simple['date'] = gmdate(DATE_ATOM, (int)strtotime($date));
         }
-        return $simple;
+        return self::json($simple);
+    }
+
+    /** @param array<string, mixed> $document */
+    private static function json(array $document): string
+    {
+        return (string)json_encode($document, JSON_INVALID_UTF8_SUBSTITUTE);
     }
 }

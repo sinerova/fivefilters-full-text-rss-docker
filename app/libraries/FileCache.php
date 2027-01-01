@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /**
  * Disk cache for feed output: one file per entry, written atomically. Replaces Zend_Cache (Zend Framework 1).
  *
@@ -81,18 +83,19 @@ final class FileCache
 	private function sweep(string $dir, int $now, int $depth): int
 	{
 		$removed = 0;
-		foreach (@scandir($dir) ?: array() as $name) {
+		foreach ((array)@scandir($dir) as $name) {
+			$name = (string)$name;
 			$path = "$dir/$name";
-			if ($name === '.' || $name === '..' || is_link($path)) continue;
+			if (in_array($name, array('', '.', '..'), true) || is_link($path)) continue;
 			if (is_dir($path)) {
 				// Subdirectories of this class (ftr-1a) and of Zend_Cache (ff--1a, zend_cache--1a); Zend_Cache's go when empty.
-				if ($depth < 8 && preg_match('~^(ftr-|ff--|zend_cache--)[0-9a-f]+\z~', $name, $m)) {
+				if ($depth < 8 && preg_match('~^(ftr-|ff--|zend_cache--)[0-9a-f]+\z~', $name, $m) === 1) {
 					$removed += $this->sweep($path, $now, $depth + 1);
 					if ($m[1] !== self::PREFIX && @scandir($path) === array('.', '..')) @rmdir($path);
 				}
 				continue;
 			}
-			if (preg_match('~^(ff|zend_cache)---~', $name)) {
+			if (preg_match('~^(ff|zend_cache)---~', $name) === 1) {
 				$stale = true; // a Zend_Cache entry or its metadata
 			} elseif (str_starts_with($name, self::TEMP)) {
 				$stale = @filemtime($path) < $now - 3600;
@@ -112,7 +115,7 @@ final class FileCache
 	/** The file of entry $id (null if $id is not a valid id), and with $create its directories. */
 	private function path(string $id, bool $create = false): ?string
 	{
-		if (!preg_match('~^[A-Za-z0-9_]{1,128}\z~', $id)) return null;
+		if (preg_match('~^[A-Za-z0-9_]{1,128}\z~', $id) !== 1) return null;
 		$dir = $this->dir;
 		$hash = hash('crc32b', $id);
 		for ($i = 0; $i <= $this->levels; $i++) {
@@ -126,8 +129,8 @@ final class FileCache
 	}
 
 	/** @return array{int, int}|null the expiry time and payload length in a header line, or null if it is not one */
-	private static function header($line): ?array
+	private static function header(string|false $line): ?array
 	{
-		return (is_string($line) && preg_match('~^ftr1 (\d{1,19}) (\d{1,19})\n\z~', $line, $m)) ? array((int)$m[1], (int)$m[2]) : null;
+		return (is_string($line) && preg_match('~^ftr1 (\d{1,19}) (\d{1,19})\n\z~', $line, $m) === 1) ? array((int)$m[1], (int)$m[2]) : null;
 	}
 }

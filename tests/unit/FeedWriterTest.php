@@ -7,14 +7,9 @@ use PHPUnit\Framework\TestCase;
  */
 final class FeedWriterTest extends TestCase
 {
-    public static function setUpBeforeClass(): void
+    private static function sample(): FeedWriter
     {
-        require_once FTR_APP_DIR . '/libraries/feedwriter/FeedWriter.php';
-    }
-
-    private static function sample(int $format = RSS2): FeedWriter
-    {
-        $f = new FeedWriter($format);
+        $f = new FeedWriter();
         $f->setTitle('Fix & Feed ü');
         $f->setDescription('desc <b>x</b>');
         $f->setLink('https://example.com/');
@@ -22,7 +17,7 @@ final class FeedWriterTest extends TestCase
         $f->setSelf('https://ftr.example/makefulltextfeed.php?url=x&max=2');
         $f->setAlternate('https://example.com/feed', 'Source URL');
 
-        $i = $f->createNewItem();
+        $i = new FeedItem();
         $i->setTitle('Item ü & one');
         $i->setLink('https://example.com/a?x=1&y=2');
         $i->setDescription('<p>First <script>alert(1)</script></p>');
@@ -37,13 +32,6 @@ final class FeedWriterTest extends TestCase
         $i->addElement('twitter:site', '@only');
         $f->addItem($i);
         return $f;
-    }
-
-    private static function capture(callable $fn): string
-    {
-        ob_start();
-        $fn();
-        return (string)ob_get_clean();
     }
 
     public function testRssIsWellFormedWithEscapedTitles(): void
@@ -118,10 +106,8 @@ final class FeedWriterTest extends TestCase
 
     public function testJsonHasRssChannelShapeAndMultiValueArrays(): void
     {
-        $f = self::sample(JSON);
-        $out = self::capture(function () use ($f) {
-            $f->generateFeed();
-        });
+        $f = self::sample();
+        $out = $f->jsonDocument();
         $doc = json_decode($out, true);
         $this->assertSame('2.0', $doc['rss']['@attributes']['version']);
         $item = $doc['rss']['channel']['item'];
@@ -133,11 +119,8 @@ final class FeedWriterTest extends TestCase
 
     public function testJsonSimpleModeReturnsFirstItemFields(): void
     {
-        $f = self::sample(JSON);
-        $f->enableSimpleJson();
-        $out = self::capture(function () use ($f) {
-            $f->generateFeed();
-        });
+        $f = self::sample();
+        $out = $f->articleDocument();
         $doc = json_decode($out, true);
         $this->assertSame('Item ü & one', $doc['title']);
         $this->assertSame('https://example.com/final', $doc['effective_url']);
@@ -161,7 +144,7 @@ final class FeedWriterTest extends TestCase
     public function testRssMediaElementsAreNamespacedAndWellFormed(): void
     {
         $f = self::sample();
-        $i = $f->createNewItem();
+        $i = new FeedItem();
         $i->setTitle('Media');
         $i->setLink('https://example.com/m');
         $i->addElement('media:content', '', array('url' => 'https://example.com/m.jpg', 'type' => 'image/jpeg'));
@@ -177,7 +160,7 @@ final class FeedWriterTest extends TestCase
     public function testCharactersThatXmlDoesNotAllowAreReplaced(): void
     {
         $f = self::sample();
-        $i = $f->createNewItem();
+        $i = new FeedItem();
         $i->setTitle("a\x01b\xFFc ]]> \u{1F600}");
         $i->addElement('media:content', '', array('url' => "https://example.com/?a=\"&b=\x02"));
         $f->addItem($i);
@@ -204,7 +187,6 @@ final class FeedWriterTest extends TestCase
 
     public function testRssIsReadableBySimplePieLikeFreshRss(): void
     {
-        require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
         $sp = new \SimplePie\SimplePie();
         $sp->set_raw_data(self::sample()->rssDocument());
         $sp->enable_cache(false);
@@ -222,20 +204,20 @@ final class FeedWriterTest extends TestCase
 
     public function testJsonSingleItemIsObjectAndManyItemsAreArray(): void
     {
-        $f = self::sample(JSON);
-        $doc = $f->jsonDocument();
-        $this->assertIsObject($doc['rss']['channel']->item);
-        $second = $f->createNewItem();
+        $f = self::sample();
+        $doc = json_decode($f->jsonDocument());
+        $this->assertIsObject($doc->rss->channel->item);
+        $second = new FeedItem();
         $second->setTitle('Two');
         $f->addItem($second);
-        $doc = $f->jsonDocument();
-        $this->assertIsArray($doc['rss']['channel']->item);
-        $this->assertCount(2, $doc['rss']['channel']->item);
+        $doc = json_decode($f->jsonDocument());
+        $this->assertIsArray($doc->rss->channel->item);
+        $this->assertCount(2, $doc->rss->channel->item);
     }
 
     public function testEmptyFeedStillProducesValidRss(): void
     {
-        $f = new FeedWriter(RSS2);
+        $f = new FeedWriter();
         $f->setTitle('Empty');
         $f->setLink('https://example.com/');
         $dom = new DOMDocument();
@@ -245,12 +227,12 @@ final class FeedWriterTest extends TestCase
 
     public function testEmptyChannelTitleDescriptionAndLinkProduceValidRss(): void
     {
-        $f = new FeedWriter(RSS2);
+        $f = new FeedWriter();
         $f->setTitle('');
         $f->setDescription('');
         $f->setLink('');
         $f->setAlternate('', '');
-        $item = $f->createNewItem();
+        $item = new FeedItem();
         $item->setTitle('');
         $item->setDescription('');
         $item->setLink('');
@@ -260,7 +242,6 @@ final class FeedWriterTest extends TestCase
         $dom = new DOMDocument();
         $this->assertTrue($dom->loadXML($xml), 'empty channel/item fields must not crash or break XML');
 
-        require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
         $sp = new \SimplePie\SimplePie();
         $sp->set_raw_data($xml);
         $sp->enable_cache(false);
@@ -269,14 +250,14 @@ final class FeedWriterTest extends TestCase
 
     public function testZeroStringChannelAndImageFieldsDoNotCrash(): void
     {
-        $f = new FeedWriter(RSS2);
+        $f = new FeedWriter();
         $f->setTitle('0');
         $f->setDescription('0');
         $f->setLink('0');
         $f->setAlternate('https://example.com/feed.xml', '0');
         $f->setImage('0', '0', 'https://example.com/logo.png');
 
-        $item = $f->createNewItem();
+        $item = new FeedItem();
         $item->setTitle('0');
         $item->setDescription('0');
         $item->setLink('0');
@@ -289,22 +270,22 @@ final class FeedWriterTest extends TestCase
         $this->assertStringContainsString('<description>0</description>', $xml);
         $this->assertStringContainsString('<link>https://example.com/feed.xml</link>', $xml);
 
-        $json = $f->jsonDocument();
-        $this->assertSame('0', $json['rss']['channel']->title);
-        $this->assertSame('0', $json['rss']['channel']->description);
-        $this->assertSame('https://example.com/feed.xml', $json['rss']['channel']->link);
+        $json = json_decode($f->jsonDocument());
+        $this->assertSame('0', $json->rss->channel->title);
+        $this->assertSame('0', $json->rss->channel->description);
+        $this->assertSame('https://example.com/feed.xml', $json->rss->channel->link);
     }
 
     public function testUnsafeLinkSchemesAreRejectedInRssAndJson(): void
     {
-        $f = new FeedWriter(RSS2);
+        $f = new FeedWriter();
         $f->setTitle('Safe');
         $f->setDescription('Safe desc');
         $f->setLink('javascript:alert(1)');
         $f->setAlternate('data:text/html,<script>alert(1)</script>', 'Source');
         $f->setRelated('vbscript:msgbox(1)', 'Sub');
 
-        $item = $f->createNewItem();
+        $item = new FeedItem();
         $item->setTitle('Entry');
         $item->setDescription('Body');
         $item->setLink(" \tjavascript:alert(2)");
@@ -315,7 +296,7 @@ final class FeedWriterTest extends TestCase
         $this->assertStringNotContainsString('data:text/html', strtolower($xml));
         $this->assertStringNotContainsString('vbscript:', strtolower($xml));
 
-        $json = json_encode($f->jsonDocument());
+        $json = $f->jsonDocument();
         $this->assertStringNotContainsString('javascript:', strtolower((string)$json));
     }
 
@@ -333,17 +314,15 @@ final class FeedWriterTest extends TestCase
 
     public function testJsonSubstitutesInvalidUtf8InsteadOfEmptyOutput(): void
     {
-        $fw = new FeedWriter(JSON);
+        $fw = new FeedWriter();
         $fw->setTitle("Bad \xFF UTF-8");
         $fw->setLink('http://example.com/');
-        $item = $fw->createNewItem();
+        $item = new FeedItem();
         $item->setTitle("Item \xC3\x28 Title");
         $item->setDescription("Desc \x80 text");
         $fw->addItem($item);
 
-        ob_start();
-        @$fw->generateFeed();
-        $out = (string)ob_get_clean();
+        $out = $fw->jsonDocument();
 
         $this->assertNotSame('', $out, 'invalid UTF-8 must not produce an empty JSON response');
         $decoded = json_decode($out, true);

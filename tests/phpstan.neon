@@ -24,9 +24,10 @@ parameters:
 	disallowedFunctionCalls:
 		-
 			function: 'curl_*()'
-			message: 'fetch through HumbleHttpAgent, which checks and pins every address (SSRF).'
+			message: 'fetch through HttpClient, which checks and pins every address (SSRF).'
 			allowIn:
-				- */humble-http-agent/HumbleHttpAgent.php
+				- */libraries/HttpClient.php
+				- */libraries/Transfer.php
 		-
 			function: 'unserialize()'
 			message: 'use json_decode(): unserialize() can create objects.'

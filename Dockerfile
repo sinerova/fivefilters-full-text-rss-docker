@@ -294,7 +294,6 @@ COPY --chown=root:root --chmod=0644 docker/SOURCE-CODE.txt /usr/local/share/doc/
 COPY --chown=root:root --chmod=u=rwX,go=rX app/ /var/www/html/
 # After app/: the site rules replace the placeholder files in app/site_config/standard/.
 COPY --from=siteconfig --chown=root:root --chmod=u=rwX,go=rX /ftr-site-config/ /var/www/html/site_config/standard/
-COPY --chown=root:root --chmod=0644 docker/custom_config.php /var/www/html/custom_config.php
 
 WORKDIR /var/www/html
 # Only cache/ is writable by www-data; code and site rules stay root-owned go-w.

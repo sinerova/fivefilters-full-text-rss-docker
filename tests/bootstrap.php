@@ -10,8 +10,8 @@ define('FTR_APP_DIR', dirname(__DIR__) . '/app');
 define('FTR_FIXTURE_HOST', '127.0.0.1');
 define('FTR_FIXTURE_PORT', (int)(getenv('FTR_FIXTURE_PORT') ?: 8082));
 
-require_once FTR_APP_DIR . '/libraries/SafeHttpUrl.php';
-require_once FTR_APP_DIR . '/libraries/humble-http-agent/HumbleHttpAgent.php';
-require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
+// Class loading and the default options, as for a request. Test output may show errors.
+require_once FTR_APP_DIR . '/bootstrap.php';
+ini_set('display_errors', '1');
 
 require_once __DIR__ . '/integration/EndpointHarness.php';
