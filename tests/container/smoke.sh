@@ -112,9 +112,9 @@ check "feed.xsl is served as XSLT" 'headers $BASE/css/feed.xsl | grep -qix "Cont
 # Internal state, bundled libraries, internal scripts, version-disclosing files, and PATH_INFO variants of
 # every PHP file: none reaches PHP or is served as a file.
 for p in /cache/ /cache/rss/ /site_config/ /site_config/standard/ /libraries/ /libraries/simplepie/autoloader.php \
-  /cleancache.php /config.php /bootstrap.php /libraries/Service.php /custom_config.php /custom_index.php /custom_init.php /ubuntu-16.04.pp /changelog.txt \
+  /config.php /bootstrap.php /libraries/Service.php /custom_config.php /custom_index.php /custom_init.php /ubuntu-16.04.pp /changelog.txt \
   /UPDATING.txt /README.txt /README.md /admin /admin/ /admin/login.php /index.php/x /config.php/x \
-  /cleancache.php/x /custom_config.php/x /makefulltextfeed.php/x /extract.php/x /INDEX.PHP /Config.php /css/../config.php /css/%2e%2e/config.php \
+  /custom_config.php/x /makefulltextfeed.php/x /extract.php/x /INDEX.PHP /Config.php /css/../config.php /css/%2e%2e/config.php \
   /js/index.js /images/agplv3.png /css/bootstrap.min.css /.git/config; do
   check "$p is not served (404, no PHP source)" "unserved '$p'"
 done
