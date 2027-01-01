@@ -164,7 +164,7 @@ final class Options
      * @var array<int|string, array{host?: string, auth?: string}|'direct'>
      */
     public array $proxy_servers = [];
-    /** The name of the proxy to use, true for a random one, false for none. */
+    /** The name (or number) of the proxy to use, true for a random one, false for none. */
     public bool|string $proxy = true;
     /** Let &proxy= choose: a name, 1 (random) or 0 (none). */
     public bool $allow_proxy_override = true;
@@ -183,11 +183,7 @@ final class Options
     {
         $loaded = new self();
         $defaults = get_object_vars($loaded);
-        // Any object for custom_config.php: one of an earlier version sets options that are gone, and numbers as text.
-        $options = (object)$defaults;
-        if (is_file(__DIR__ . '/custom_config.php')) {
-            require __DIR__ . '/custom_config.php';
-        }
+        $options = self::customised((object)$defaults);
         foreach ($defaults as $name => $default) {
             $loaded->set($name, $options->{$name} ?? $default);
             $text = getenv("ftr_$name");
@@ -196,6 +192,18 @@ final class Options
             }
         }
         return $loaded;
+    }
+
+    /**
+     * $options as custom_config.php changes it, which can use any names for its own variables. It gets a plain object: a
+     * file of an earlier version sets options that are gone, and numbers as text.
+     */
+    private static function customised(stdClass $options): stdClass
+    {
+        if (is_file(__DIR__ . '/custom_config.php')) {
+            require __DIR__ . '/custom_config.php';
+        }
+        return $options;
     }
 
     private function set(string $name, mixed $value): void
@@ -215,7 +223,7 @@ final class Options
         return match (true) {
             $type === 'array' => self::readList($name, $value),
             !is_scalar($value) => null,
-            $type === 'string', $name === 'proxy' && !in_array($value, [true, false, 'true', 'false', '1', '0'], true) => (string)$value,
+            $type === 'string', $name === 'proxy' && !in_array($value, [true, false, 'true', 'false'], true) => (string)$value,
             $value === 'user' && str_contains($type, '|') => 'user',
             default => self::readNumberOrBoolean($type, $value),
         };
@@ -239,6 +247,12 @@ final class Options
             $name === 'api_keys' => array_map(strval(...), array_filter($value, is_scalar(...))),
             default => $value,
         };
+    }
+
+    /** @return array{int, int} the items in a feed without &max=, and the most that &max= can ask for */
+    public function entries(bool $withKey): array
+    {
+        return $withKey ? [$this->default_entries_with_key, $this->max_entries_with_key] : [$this->default_entries, $this->max_entries];
     }
 
     /** An option that can be 'user': its value, or what the request asks for. */

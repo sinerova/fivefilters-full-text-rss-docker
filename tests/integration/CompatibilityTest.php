@@ -16,6 +16,7 @@ final class CompatibilityTest extends TestCase
     {
         self::siteConfig(null);
         @unlink(self::$staged . '/custom_config.php');
+        @unlink(self::$staged . '/custom_index.php');
         $this->assertNoDiagnostics();
     }
 
@@ -51,6 +52,7 @@ final class CompatibilityTest extends TestCase
             'the version' => ['$options->message_to_append = _FF_FTR_VERSION;'],
             'an option that is gone, with a function' => ['$options->gone = static fn() => 1;'],
             'a new object' => ['$options = new stdClass(); $options->max_entries = 3;'],
+            'variables with any names' => ['$defaults = $loaded = $name = $options->max_entries; $text = [$defaults => 1]; $default = $value = null;'],
             'hosts as text' => ['$options->allowed_hosts = "127.0.0.1, example.org";'],
             'values that the option cannot have' => ['$options->max_entries = "many"; $options->caching = []; $options->content = "maybe";'],
         ];
@@ -220,5 +222,74 @@ final class CompatibilityTest extends TestCase
     public function testAddressOfThePageIsTheOneThatWasAskedFor(): void
     {
         $this->assertStringContainsString('<link>http://127.0.0.1:8082/echo-accept-encoding.html?a%3Ab&amp;amp;c</link>', self::render(self::fixtureUrl('/echo-accept-encoding.html?a%3Ab&amp;c')));
+    }
+
+    /** 0 and 1 mean none and a random one in a request, and numbers of proxies in the settings. */
+    #[DataProvider('proxies')]
+    public function testProxyByNumber(string $chosen, array $params, string $expected): void
+    {
+        file_put_contents(self::$staged . '/custom_config.php', "<?php\n\$options->debug = true; \$options->proxy_servers = [['host' => '127.0.0.1:1'], ['host' => '127.0.0.1:2']]; \$options->proxy = $chosen;\n");
+        $this->assertMatchesRegularExpression("/^\* Proxy $expected be used/m", self::render(self::fixtureUrl('/article.html'), ['debug' => '1'] + $params));
+    }
+
+    public static function proxies(): array
+    {
+        return [
+            'the first' => ['0', [], '0 will'],
+            'the second' => ['1', [], '1 will'],
+            'as text' => ['"1"', [], '1 will'],
+            'none' => ['false', [], 'will not'],
+            'none, by request' => ['1', ['proxy' => '0'], 'will not'],
+            'random, by request' => ['false', ['proxy' => '1'], '[01] will'],
+        ];
+    }
+
+    public function testStartPageOfOnesOwn(): void
+    {
+        file_put_contents(self::$staged . '/custom_config.php', "<?php\n\$options->max_entries = 30;\n");
+        copy(self::$staged . '/index.php', self::$staged . '/custom_index.php');
+        $this->assertStringContainsString('Items (up to 30)', self::render('', endpoint: 'index.php'), 'a copy of index.php');
+        file_put_contents(self::$staged . '/custom_index.php', '<?php echo "$options->max_entries " . _FF_FTR_VERSION;');
+        $this->assertSame('30 3.8', self::render('', endpoint: 'index.php'));
+    }
+
+    public function testStartPageHasTheNumberOfItemsForAKeyIfOneIsNeeded(): void
+    {
+        file_put_contents(self::$staged . '/custom_config.php', "<?php\n\$options->api_keys = [1 => 'k']; \$options->key_required = true; \$options->default_entries_with_key = 17;\n");
+        $this->assertStringContainsString('min="1" value="17"', self::render('', endpoint: 'index.php'));
+    }
+
+    /** A relative link is resolved against xml:base, the channel's link or the feed's address. A guid is not an address. */
+    public function testRelativeLinksOfItems(): void
+    {
+        $atom = static fn(string $base) => self::fixtureUrl('/given-feed.xml?xml=' . rawurlencode("<feed xmlns=\"http://www.w3.org/2005/Atom\"$base><title>T</title><id>f</id><entry><title>E</title><id>e</id><link href=\"article.html\"/></entry></feed>"));
+        $link = '<link>' . self::fixtureUrl('/article.html') . '</link>';
+        foreach (['', ' xml:base="' . self::fixtureUrl('/') . '"'] as $base) {
+            $feed = self::render($atom($base));
+            $this->assertStringContainsString($link, $feed);
+            $this->assertStringContainsString('First paragraph', $feed);
+        }
+        $this->assertStringContainsString('<link>http://example.org/a</link>', self::render(self::givenFeed('<item><title>E</title><link>/a</link></item>')));
+        $item = self::render(self::givenFeed('<item><title>E</title><guid>17</guid></item><item><title>F</title><link></link><guid>18</guid></item>'));
+        $this->assertSame(1, substr_count($item, '<link>'), "the channel's only");
+    }
+
+    /** %3A in a path is read as a colon, which some sites need, but a query stays as it is. */
+    public function testAddressInTheQueryOfAnItemStaysEncoded(): void
+    {
+        $link = self::fixtureUrl('/article.html?a=https%3A%2F%2Fexample.org');
+        $this->assertStringContainsString("<link>$link</link>", self::render(self::givenFeed("<item><title>E</title><link>$link</link></item>")));
+    }
+
+    public function testNoImagesAlsoIfThereIsNoArticle(): void
+    {
+        $gone = self::fixtureUrl('/gone');
+        $feed = self::render(self::givenFeed("<item><title>E</title><link>$gone</link><description>&lt;p&gt;Short&lt;/p&gt;&lt;img src='http://example.org/i.jpg'&gt;</description></item>"), ['images' => '0']);
+        $this->assertStringContainsString('Short', $feed);
+        $this->assertStringNotContainsString('&lt;img', $feed);
+        $this->assertTrue(class_exists(Pages::class), 'MediaFile is in the same file');
+        $image = new MediaFile('http://example.org/i.jpg', 'image/jpeg', 'Image');
+        $this->assertStringContainsString('<img', $image->html(true));
+        $this->assertStringNotContainsString('<img', $image->html(false));
     }
 }

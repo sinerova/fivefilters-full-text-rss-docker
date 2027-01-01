@@ -142,9 +142,7 @@ final readonly class Request
 
     private static function max(Options $options, ?string $asked, bool $hasKey): int
     {
-        [$default, $most] = $hasKey
-            ? [$options->default_entries_with_key, $options->max_entries_with_key]
-            : [$options->default_entries, $options->max_entries];
+        [$default, $most] = $options->entries($hasKey);
         return max(1, $asked === null ? $default : min((int)$asked, $most)); // SimplePie gives all items for 0
     }
 

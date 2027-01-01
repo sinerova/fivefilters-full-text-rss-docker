@@ -1,14 +1,16 @@
 <?php
 declare(strict_types=1);
 
-header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-// To change this page, put your own next to it as custom_index.php.
-if (is_file(__DIR__ . '/custom_index.php')) {
+require_once __DIR__ . '/config.php';
+$options = Options::load();
+// To change this page, put your own next to it as custom_index.php. It can be a changed copy of this file.
+if (!defined('_FF_FTR_INDEX') && is_file(__DIR__ . '/custom_index.php')) {
+    define('_FF_FTR_INDEX', true);
+    header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
     require __DIR__ . '/custom_index.php';
     exit;
 }
-require __DIR__ . '/config.php';
-$options = Options::load();
+header("Content-Security-Policy: default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 $source = 'https://github.com/sinerova/fivefilters-full-text-rss-docker';
 $limit = $options->max_entries . ($options->api_keys === [] ? '' : ", or $options->max_entries_with_key with a key");
 ?>
@@ -45,7 +47,7 @@ Full-Text RSS <small><?= _FF_FTR_VERSION ?> · modified version</small>
 <summary>Feed options</summary>
 <div class="fields">
 <label for="max">Items (up to <?= $limit ?>)</label>
-<input id="max" name="max" type="number" min="1" value="<?= $options->default_entries ?>">
+<input id="max" name="max" type="number" min="1" value="<?= $options->entries($options->key_required)[0] ?>">
 <label for="links">Article links</label>
 <select id="links" name="links">
 <option value="preserve">Keep</option>

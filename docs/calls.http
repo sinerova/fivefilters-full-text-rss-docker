@@ -8,7 +8,7 @@ GET {{baseUrl}}/index.php
 test.hasResponseBody();
 const assert = require('assert');
 test('response body has expected title', () => {
-assert(response.body.includes("<title>Full-Text RSS Feeds | from fivefilters.org</title>"));
+assert(response.body.includes("<title>Full-Text RSS Feeds</title>"));
 });
 }}
 

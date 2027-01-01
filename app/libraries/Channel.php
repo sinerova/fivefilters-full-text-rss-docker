@@ -64,8 +64,28 @@ final readonly class Channel
             language: $feed->get_language(),
             image: $feed->get_image_url(),
             ttl: $ttl === null ? null : (int)self::text($ttl[0]['data'] ?? null),
-            entries: array_map(static fn(\SimplePie\Item $item) => new Entry((string)$item->get_permalink(), $item), array_values($feed->get_items(0, $max))),
+            entries: array_map(static fn(\SimplePie\Item $item) => new Entry(self::address($feed, $item, $response->url), $item), array_values($feed->get_items(0, $max))),
         );
+    }
+
+    /** The item's address. A relative link is resolved, but not a guid, which need not be an address. */
+    private static function address(\SimplePie\SimplePie $feed, \SimplePie\Item $item, string $feedUrl): string
+    {
+        $address = trim((string)$item->get_permalink());
+        $tags = static fn(string $namespace): array => $address === '' ? [] : $item->get_item_tags($namespace, 'link') ?? [];
+        $links = [...$tags(\SimplePie\SimplePie::NAMESPACE_ATOM_10), ...$tags(\SimplePie\SimplePie::NAMESPACE_RSS_20)];
+        $link = array_find($links, static fn(array $link) => in_array($address, self::addressesIn($link), true));
+        return $link === null ? $address : Urls::resolve(Urls::resolve($feedUrl, $feed->get_base($link)) ?? $feedUrl, $address) ?? $address;
+    }
+
+    /**
+     * @param array<mixed> $link a <link> as SimplePie gives it
+     * @return list<string> its text and its href
+     */
+    private static function addressesIn(array $link): array
+    {
+        $attributes = is_array($link['attribs'] ?? null) ? $link['attribs'][''] ?? null : null;
+        return [self::text($link['data'] ?? null), self::text(is_array($attributes) ? $attributes['href'] ?? null : null)];
     }
 
     /** A value that SimplePie gives as it found it. */
@@ -89,7 +109,9 @@ final readonly class Entry
 
     public function __construct(public string $permalink, public ?\SimplePie\Item $item)
     {
-        // SimplePie encodes the colons in a path, and some sites expect them as they are.
-        $this->url = Urls::http($item === null ? $permalink : str_replace('%3A', ':', htmlspecialchars_decode(trim($permalink))));
+        // Some feeds have the colons in a path encoded, and some sites expect them as they are.
+        $decoded = htmlspecialchars_decode(trim($permalink));
+        $path = explode('?', $decoded, 2)[0];
+        $this->url = Urls::http($item === null ? $permalink : str_replace('%3A', ':', $path) . substr($decoded, strlen($path)));
     }
 }

@@ -17,11 +17,11 @@ final readonly class MediaFile
     {
     }
 
-    public function html(): string
+    public function html(bool $withImages): string
     {
         $url = htmlspecialchars(Urls::http($this->url), ENT_QUOTES, 'UTF-8');
         $name = htmlspecialchars($this->name, ENT_QUOTES, 'UTF-8');
-        $isImage = str_starts_with($this->mime, 'image/');
+        $isImage = $withImages && str_starts_with($this->mime, 'image/');
         return "<a href=\"$url\">" . ($isImage ? "<img src=\"$url\" alt=\"$name\" />" : "Download $name") . '</a>';
     }
 }

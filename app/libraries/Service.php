@@ -159,18 +159,29 @@ final readonly class Service
         if ($asked !== null && $servers !== [] && !$this->options->allow_proxy_override) {
             throw new Refused('Proxy overriding is disabled.');
         }
-        $name = self::proxyName($servers, $asked ?? $this->options->proxy);
+        $name = self::proxyName($servers, $this->chosenProxy($asked));
         $server = $name === null ? 'direct' : $servers[$name];
         Debug::log($server === 'direct' ? 'Proxy will not be used' : "Proxy $name will be used.");
         return $server === 'direct' ? null : $server;
+    }
+
+    /** The name of a proxy, true for a random one or false for none. In a request these are 1 and 0. */
+    private function chosenProxy(mixed $asked): mixed
+    {
+        return match ($asked) {
+            null => $this->options->proxy,
+            '0' => false,
+            '1' => true,
+            default => $asked,
+        };
     }
 
     /** @param array<int|string, mixed> $servers */
     private static function proxyName(array $servers, mixed $asked): ?string
     {
         return match (true) {
-            $servers === [], in_array($asked, [false, '0'], true) => null,
-            in_array($asked, [true, '1'], true) => (string)array_rand($servers),
+            $servers === [], $asked === false => null,
+            $asked === true => (string)array_rand($servers),
             is_string($asked) && isset($servers[$asked]) => $asked,
             default => throw new Refused('Proxy not recognised.'),
         };

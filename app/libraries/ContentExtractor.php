@@ -17,6 +17,9 @@ final class ContentExtractor
         'name' => ['twitter:card', 'twitter:site', 'twitter:creator', 'twitter:description', 'twitter:title', 'twitter:image'],
     ];
 
+    /** What &images=0 removes. */
+    public const array IMAGES = ['figure', 'picture', 'img', 'figcaption'];
+
     /** @var array{string, Readability}|null the HTML of the page parsed last, and the result */
     private ?array $parsed = null;
 
@@ -414,11 +417,10 @@ final class ContentExtractor
 
     private static function withoutImages(Article $article, Dom\Element $body): Dom\Element
     {
-        $tags = ['figure', 'picture', 'img', 'figcaption'];
-        if (in_array($body->localName, $tags, true)) {
+        if (in_array($body->localName, self::IMAGES, true)) {
             return $article->readability->createElement('div');
         }
-        foreach ($tags as $tag) {
+        foreach (self::IMAGES as $tag) {
             foreach (iterator_to_array($body->getElementsByTagName($tag)) as $element) {
                 $element->remove();
             }

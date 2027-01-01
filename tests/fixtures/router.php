@@ -198,7 +198,7 @@ switch ($path) {
     case '/given-feed.xml':
         // For CompatibilityTest.php.
         header('Content-Type: application/rss+xml; charset=utf-8');
-        echo '<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Given</title><link>http://example.org/</link>' . $_GET['items'] . '</channel></rss>';
+        echo $_GET['xml'] ?? '<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Given</title><link>http://example.org/</link>' . ($_GET['items'] ?? '') . '</channel></rss>';
         return true;
 
     case '/identifier-feed.xml':

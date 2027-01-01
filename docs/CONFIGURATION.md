@@ -13,7 +13,9 @@ $options->api_keys = [1 => 'a long random key'];
 
 In both, a value that an option cannot have is ignored, and a message goes to the container log. A `custom_config.php` of an earlier version works as it is. Options that no longer exist have no effect.
 
-For your own code there is `custom_init.php`, in the same folder. It runs before the request is read and can change `$options`. The variables that it could use in earlier versions, such as `$url`, are gone: use `$_GET`.
+The start page can be replaced, too: put your own at `/var/www/html/custom_index.php`. It can be a changed copy of `index.php`, and has `$options`.
+
+For your own code there is `custom_init.php`, also in that folder. It runs before the request is read and can change `$options`. The variables that it could use in earlier versions, such as `$url`, are gone: use `$_GET`.
 
 ## Hosts
 
@@ -34,7 +36,7 @@ These restrictions are about which sites the service will fetch for people who c
 
 ## Site rules
 
-To change how a site is extracted, put a file in `./custom` named after its host, without `www.`: `example.org.txt`, or `.example.org.txt` for all its subdomains. It is combined with the bundled rule for the same host (in `/var/www/html/site_config/standard`), and comes first. The format is described by [FiveFilters](https://help.fivefilters.org/full-text-rss/site-patterns.html). `parser:` and `tidy:` lines are ignored.
+To change how a site is extracted, put a file in `./custom` named after its host, without `www.`: `example.org.txt`, or `.example.org.txt` for the hosts directly below it (`a.example.org`, not `a.b.example.org`). It is combined with the bundled rule for the same host (in `/var/www/html/site_config/standard`), and comes first. The format is described by [FiveFilters](https://help.fivefilters.org/full-text-rss/site-patterns.html). `parser:` and `tidy:` lines are ignored.
 
 ```text
 title: //h1
@@ -87,7 +89,7 @@ Example requests: [calls.http](calls.http).
 ## Limits and timeouts
 
 - `max=` limits the number of items in a feed. It is capped by `max_entries` (25). Without it, a feed has `default_entries` (10) items. Raise these if you need more, knowing that each item costs one or more outbound fetches.
-- Multipage articles stop after `max_multipage` (10) pages.
+- Of an article with several pages, at most `max_multipage` (10) are read after the first.
 - Each download, of a feed or an article, has a 15-second timeout (`http_timeout`).
 - All the fetches for one request share a wall-clock budget, `max_wall_time` (50 seconds): once it is spent, fetches in progress are aborted and no new ones start.
 - A transfer slower than `http_low_speed_limit` (1024 bytes per second) for `http_low_speed_time` (10 seconds) is aborted.

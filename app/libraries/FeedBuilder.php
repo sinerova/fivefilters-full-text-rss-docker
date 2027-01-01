@@ -80,12 +80,26 @@ final class FeedBuilder
     private function content(Entry $entry, HtmlPage|MediaFile|NoPage $page, ?Article $article): ArticleContent|string|null
     {
         return match (true) {
-            $page instanceof MediaFile => $page->html(),
+            $page instanceof MediaFile => $page->html($this->request->images),
             $page instanceof HtmlPage && $article?->body !== null => $this->articleContent($article, $article->body, $page),
             $this->request->isArticle => '',
             $this->request->excludeFailed => null,
-            default => $this->options->error_message . $entry->item?->get_description(),
+            default => $this->options->error_message . $this->description($entry),
         };
+    }
+
+    /** The feed's own description, without images if the request says so. */
+    private function description(Entry $entry): string
+    {
+        $html = (string)$entry->item?->get_description();
+        $body = $this->request->images || trim($html) === '' ? null : HtmlSanitizer::body(HtmlSanitizer::parse($html));
+        if ($body === null) {
+            return $html;
+        }
+        foreach ($body->querySelectorAll(implode(', ', ContentExtractor::IMAGES)) as $image) {
+            $image->remove();
+        }
+        return HtmlSanitizer::toHtml($body, false, true);
     }
 
     private function extract(HtmlPage $page): Article
