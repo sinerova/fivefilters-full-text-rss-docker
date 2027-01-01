@@ -119,7 +119,8 @@ final class HttpClient
         foreach ($queue as $asked => $url) {
             $url = explode('#', (string)SafeHttpUrl::normalise($this->rewrite($url)), 2)[0];
             $this->responses[$asked] = null;
-            $target = SafeHttpUrl::resolve($url, $this->addresses);
+            // rewrite() can lead to another host, so the options count here, too.
+            $target = $this->policy->allows($url) ? SafeHttpUrl::resolve($url, $this->addresses) : false;
             if ($target !== false) {
                 $requests[$asked] = $this->request($url, $target, $referer);
             }

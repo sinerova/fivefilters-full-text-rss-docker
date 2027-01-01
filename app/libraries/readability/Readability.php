@@ -191,15 +191,18 @@ final class Readability
     /** True if there is a block in $element, also one in a comment. */
     private static function hasBlock(Dom\Element $element): bool
     {
-        foreach ($element->childNodes as $node) {
+        $nodes = iterator_to_array($element->childNodes, false);
+        while ($nodes !== []) { // not recursive: elements can be nested too deeply for that
+            $node = array_pop($nodes);
             $isBlock = match (true) {
-                $node instanceof Dom\Element => preg_match('/^' . self::BLOCK . '/i', $node->localName) === 1 || self::hasBlock($node),
+                $node instanceof Dom\Element => preg_match('/^' . self::BLOCK . '/i', $node->localName) === 1,
                 $node instanceof Dom\Comment => preg_match('/<' . self::BLOCK . '/i', $node->data) === 1,
                 default => false,
             };
             if ($isBlock) {
                 return true;
             }
+            array_push($nodes, ...$node->childNodes);
         }
         return false;
     }

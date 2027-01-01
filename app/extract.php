@@ -32,4 +32,4 @@ if (is_file(__DIR__ . '/custom_init.php')) {
     require __DIR__ . '/custom_init.php';
 }
 // A page, never a feed, as JSON with an excerpt. Without &lang=, the language is guessed if the page does not declare it.
-Service::answer($options, ['accept' => 'html', 'format' => 'json', 'summary' => '1'] + $_POST + $_GET + ['lang' => '2'], true);
+Service::answer($options, ['accept' => 'html', 'format' => 'json', 'summary' => '1'] + $_POST + $_GET + ['lang' => $_POST['l'] ?? $_GET['l'] ?? '2'], true);

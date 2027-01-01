@@ -223,6 +223,7 @@ final class Options
         return match (true) {
             $type === 'array' => self::readList($name, $value),
             !is_scalar($value) => null,
+            $name === 'debug' && $value === 'admin' => false, // for the admin area, which is gone
             $type === 'string', $name === 'proxy' && !in_array($value, [true, false, 'true', 'false'], true) => (string)$value,
             $value === 'user' && str_contains($type, '|') => 'user',
             default => self::readNumberOrBoolean($type, $value),

@@ -115,13 +115,15 @@ final class SafeHttpUrl
 
 	/**
 	 * Build a CURLOPT_RESOLVE entry pinning all validated addresses for dual-stack fallback.
+	 * It has the host as the URL has it: libcurl takes "example.org." for another one than "example.org".
 	 *
 	 * @param Target $target
 	 */
 	public static function formatResolveEntry(array $target): string
 	{
 		$inBrackets = static fn(string $host) => str_contains($host, ':') ? "[$host]" : $host;
-		return $inBrackets($target['host']) . ":{$target['port']}:" . implode(',', array_map($inBrackets, $target['ips']));
+		$dot = str_ends_with((string)parse_url($target['url'], PHP_URL_HOST), '.') ? '.' : '';
+		return $inBrackets($target['host']) . "$dot:{$target['port']}:" . implode(',', array_map($inBrackets, $target['ips']));
 	}
 
 	/**

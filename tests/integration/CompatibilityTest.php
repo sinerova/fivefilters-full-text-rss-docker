@@ -292,4 +292,51 @@ final class CompatibilityTest extends TestCase
         $this->assertStringContainsString('<img', $image->html(true));
         $this->assertStringNotContainsString('<img', $image->html(false));
     }
+
+    /** rewrite_url can lead to another host, which the options must allow. */
+    public function testRewrittenAddressMustBeAllowed(): void
+    {
+        $from = self::fixtureUrl('/article.html');
+        $settings = "<?php\n\$options->rewrite_url = ['/article.html' => ['/article.html' => '/media/link.html']];\n";
+        file_put_contents(self::$staged . '/custom_config.php', $settings);
+        $this->assertStringContainsString('Photo', self::render($from, ['accept' => 'html']));
+        file_put_contents(self::$staged . '/custom_config.php', "$settings\$options->blocked_urls = ['/media/'];\n");
+        $blocked = self::render($from, ['accept' => 'html']);
+        $this->assertStringNotContainsString('Photo', $blocked);
+        $this->assertStringContainsString('unable to retrieve', $blocked);
+    }
+
+    public function testDebugForTheAdminAreaIsOffWithoutAMessage(): void
+    {
+        file_put_contents(self::$staged . '/custom_config.php', "<?php\n\$options->debug = 'admin';\n");
+        $this->assertSame('Debugging is disabled.', self::render(self::fixtureUrl('/article.html'), ['debug' => '1']));
+        $this->assertStringNotContainsString('cannot have the value', (string)@file_get_contents(self::$errorLog));
+    }
+
+    public function testExtractPhpTakesTheShortNameOfTheLanguageParameter(): void
+    {
+        $page = ['inputhtml' => '<html lang="de"><body><article itemprop="articleBody"><p>Ein Absatz mit etwas Text.</p></article></body></html>'];
+        $this->assertSame('de', self::extract($page)['language']);
+        $this->assertNull(self::extract($page + ['l' => '0'])['language']);
+    }
+
+    public function testExcerptOfTextIsEscapedOnce(): void
+    {
+        $feed = self::render(self::givenFeed('<item><title>E</title><link>' . self::fixtureUrl('/gone') . '</link><description>&lt;p&gt;Cats &amp;amp; Dogs&lt;/p&gt;</description></item>'), ['content' => 'text', 'summary' => '1']);
+        $this->assertStringContainsString('Cats &amp; Dogs</description>', $feed);
+        $this->assertStringContainsString('Cats &amp;amp; Dogs</content:encoded>', $feed);
+    }
+
+    public function testHostWithADotAtTheEndIsPinnedAndHasItsRules(): void
+    {
+        $target = ['url' => 'http://example.org./a', 'host' => 'example.org', 'port' => 80, 'ip' => '192.0.2.1', 'ips' => ['192.0.2.1']];
+        $this->assertSame('example.org.:80:192.0.2.1', SafeHttpUrl::formatResolveEntry($target));
+        $this->assertSame('example.org:80:192.0.2.1', SafeHttpUrl::formatResolveEntry(['url' => 'http://example.org/a'] + $target));
+        $folder = sys_get_temp_dir() . '/' . uniqid('rules');
+        mkdir($folder);
+        file_put_contents("$folder/example.org.txt", "title: //h1\n");
+        $this->assertSame(['//h1'], new SiteConfigs($folder, '')->forPage('http://www.example.org./a')->all('title'));
+        unlink("$folder/example.org.txt");
+        rmdir($folder);
+    }
 }

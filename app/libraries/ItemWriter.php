@@ -82,7 +82,7 @@ final readonly class ItemWriter
             $item->setDescription(self::excerpt(is_string($content) ? $html : $content->start()));
         }
         if (!$form instanceof NoContent) {
-            $item->setElement($this->request->summary ? 'content:encoded' : 'description', $html);
+            $item->setElement($this->request->summary ? 'content:encoded' : 'description', $form instanceof TextContent ? $this->forReaders($html) : $html);
         }
     }
 
@@ -103,7 +103,11 @@ final readonly class ItemWriter
         $texts = array_map(static fn(ArticleContent|string $part): string => is_string($part)
             ? HtmlToText::convert($part, $width)
             : HtmlToText::fromNode($part->element, $part->onlyInside, $width), $parts);
-        $text = implode("\n\n", array_filter($texts, static fn(string $text) => $text !== ''));
+        return implode("\n\n", array_filter($texts, static fn(string $text) => $text !== ''));
+    }
+
+    private function forReaders(string $text): string
+    {
         // An RSS description is HTML, and readers render it. Text that came from escaped markup on the page
         // (&lt;img onerror=...&gt;) is now literal markup, so escape it again. JSON is data and keeps the raw text.
         return $this->request->json ? $text : htmlspecialchars($text, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8');

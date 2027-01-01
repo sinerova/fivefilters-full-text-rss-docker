@@ -45,7 +45,7 @@ final class SiteConfigs
     /** The rules in <host>.txt, or else in .<parent>.txt, which is for all subdomains. */
     private function forHost(string $host): ?SiteConfig
     {
-        $host = (string)preg_replace('/^(?:www)?\./', '', strtolower($host));
+        $host = (string)preg_replace('/^(?:www)?\./', '', strtolower(rtrim($host, '.')));
         if (strlen($host) > 200 || preg_match(self::HOST, $host) !== 1) {
             return null;
         }

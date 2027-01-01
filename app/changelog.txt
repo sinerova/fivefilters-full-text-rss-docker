@@ -9,7 +9,7 @@ dated by release; the version string in the code stays 3.8. The entries from
 "3.8.2 (unreleased)" down are FiveFilters' own changelog. Since 2026-12-21 releases are named
 after the year, the month and the number of the release in that month.
 
-Unreleased (2027-01-01)
+2027.1.1 (2027-01-01)
  - Removed: the admin area (/admin/) with its rule editor, login, sessions and CodeMirror, the admin_credentials option and FTR_ADMIN_PASSWORD (which now has no effect). Edit your site rules as files in site_config/custom (./custom with the compose file), which the service now only reads
  - Removed: JSONP (callback, allow_jsonp), site rules in the request (siteconfig, user_submitted_config), the libxml parser and the choice of a parser (parser, default_parser, allowed_parsers, allow_parser_override, "parser:" in site rules), and the special treatment of "#!" addresses and <meta name="fragment">. Requests and a custom_config.php that still have them work, and they have no effect
  - Removed: cleancache.php, which the image did not serve. The cache deletes its expired entries itself (cache_cleanup)
@@ -26,9 +26,10 @@ Unreleased (2027-01-01)
  - Debug output: a debug request no longer reads or writes the cache, and debug=parsedhtml shows the page before the article is taken out of it
  - Feeds: relative links of items are resolved (xml:base, the channel's link or the feed's address), and a %3A in the query of an item's address stays as it is
  - images=0 also removes images from the feed's own description, if the article could not be extracted, and from items that link to an image
+ - Security: the address that rewrite_url makes must also be allowed by allowed_hosts, allowed_urls and blocked_urls, or it is not requested. A host with a dot at the end (example.org.) is pinned to its checked addresses, too
  - Cache: a cached feed names the address that was asked for, also if only the parameters are written in another way (max=10 or none)
  - Debug output: off by default, also in a custom_config.php that does not set it, and no longer tied to the admin login. Turn it on with debug=true (ftr_debug=true); 'admin' in an older custom_config.php means off
- - Maintenance: RSS 2.0 is written by the application (the bundled mibe/FeedWriter, GPL-3.0, is removed), requests run on curl_multi directly (Rolling Curl, Apache-2.0, is removed), and libcurl keeps the cookies of a redirect chain (CookieJar is removed), also for a <meta> refresh and a second request of a page. RSS output is the same, except that the namespaces of the feed are always declared
+ - Maintenance: RSS 2.0 is written by the application (the bundled mibe/FeedWriter, GPL-3.0, is removed), requests run on curl_multi directly (Rolling Curl, Apache-2.0, is removed), and libcurl keeps the cookies of a redirect chain (CookieJar is removed), also for a <meta> refresh. RSS output is the same, except that the namespaces of the feed are always declared
  - Feeds: SimplePie gets the text of the feed and never opens a connection or a file (CVE-2026-111234 needs it to fetch).
  - Tests: PHPStan at its strictest level without exceptions for old code, strict types in every file, and a limit on complexity
 
