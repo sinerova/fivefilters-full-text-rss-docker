@@ -16,8 +16,8 @@ final class ApiKeyTest extends TestCase
     {
         self::stageApplication();
         // debug: the CLI has no response headers, but the debug output names the redirect
-        file_put_contents(self::$staged . '/custom_config.php', "\n" . '$options->api_keys = array(1 => "first-key", 2 => "second-key");'
-            . '$options->key_required = true; $options->debug = true;' . "\n", FILE_APPEND);
+        file_put_contents(self::$staged . '/custom_config.php', '<?php $options->api_keys = array(1 => "first-key", 2 => "second-key");'
+            . '$options->key_required = true; $options->debug = true;');
     }
 
     /** The URL a request with a key is redirected to. */

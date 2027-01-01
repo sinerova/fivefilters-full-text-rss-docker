@@ -9,7 +9,7 @@ final class MetaRefreshTest extends TestCase
     #[DataProvider('pages')]
     public function testParse(string $html, $expected): void
     {
-        $this->assertSame($expected, HumbleHttpAgent::parseMetaRefresh($html));
+        $this->assertSame($expected, HttpClient::parseMetaRefresh($html));
     }
 
     public static function pages(): array
@@ -27,18 +27,18 @@ final class MetaRefreshTest extends TestCase
             'unquoted attributes' => ['<meta http-equiv=refresh content=0;url=/g>', '/g'],
             'entity encoded query kept raw' => ['<meta http-equiv="refresh" content="0; url=/h?a=1&amp;b=2">', '/h?a=1&amp;b=2'],
             'second meta tag wins when first is unrelated' => ['<meta charset="utf-8"><meta http-equiv="refresh" content="0; url=/i">', '/i'],
-            'inside IE conditional comment is ignored' => ['<!--[if lte IE 9]><meta http-equiv="refresh" content="1;url=/unsupported"><![endif]--><p>x</p>', false],
-            'inside plain comment is ignored' => ['<!-- <meta http-equiv="refresh" content="0;url=/x"> -->', false],
-            'reload without url is not a redirect' => ['<meta http-equiv="refresh" content="30">', false],
-            'other http-equiv' => ['<meta http-equiv="content-type" content="text/html; charset=utf-8">', false],
-            'not a meta tag' => ['<p>refresh content="0; url=/x"</p>', false],
-            'empty' => ['', false],
+            'inside IE conditional comment is ignored' => ['<!--[if lte IE 9]><meta http-equiv="refresh" content="1;url=/unsupported"><![endif]--><p>x</p>', null],
+            'inside plain comment is ignored' => ['<!-- <meta http-equiv="refresh" content="0;url=/x"> -->', null],
+            'reload without url is not a redirect' => ['<meta http-equiv="refresh" content="30">', null],
+            'other http-equiv' => ['<meta http-equiv="content-type" content="text/html; charset=utf-8">', null],
+            'not a meta tag' => ['<p>refresh content="0; url=/x"</p>', null],
+            'empty' => ['', null],
         ];
     }
 
     public function testOnlyScansTheStartOfHugeDocuments(): void
     {
         $html = str_repeat('x', 200000) . '<meta http-equiv="refresh" content="0; url=/late">';
-        $this->assertFalse(HumbleHttpAgent::parseMetaRefresh($html));
+        $this->assertNull(HttpClient::parseMetaRefresh($html));
     }
 }

@@ -1,4 +1,4 @@
-# Builds the image once and checks it: PHPUnit inside the image, the container smoke test, a Trivy scan, and,
+# Builds the image once and checks it: PHPStan, PHPUnit inside the image, the container smoke test, a Trivy scan, and,
 # when the build changes, the source image. Every Monday it also scans the published :latest image, which can
 # become vulnerable without a change here. See tests/README.md and docs/HARDENING.md, "Scanning".
 #
@@ -59,6 +59,13 @@ jobs:
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/tests:/app" -w /app \
             composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e \
             install --no-interaction --no-progress --ignore-platform-reqs
+
+      # In the Composer image: PHPStan is a phar. Its configuration names the PHP version of the code.
+      - name: PHPStan
+        run: |
+          docker run --rm --network none -v "$PWD:/repo:ro" --entrypoint php \
+            composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e \
+            -d memory_limit=2G /repo/tests/vendor/bin/phpstan analyse -c /repo/tests/phpstan.neon --no-progress
 
       # On the image's PHP, with the fixture server; a skipped test fails the run (no fixture server, no test).
       - name: PHPUnit in the image

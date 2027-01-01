@@ -20,7 +20,7 @@ final class DnsLookupTest extends TestCase
     {
         self::stageApplication();
         $proxy = var_export(FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT, true);
-        file_put_contents(self::$staged . '/custom_config.php', "\n\$options->proxy_servers = array('fixture' => array('host' => $proxy)); \$options->proxy = 'fixture';\n", FILE_APPEND);
+        file_put_contents(self::$staged . '/custom_config.php', "<?php \$options->proxy_servers = array('fixture' => array('host' => $proxy)); \$options->proxy = 'fixture';");
         file_put_contents(self::$staged . '/custom_init.php', <<<'PHP'
 <?php
 SafeHttpUrl::$testAllowedHosts = null;

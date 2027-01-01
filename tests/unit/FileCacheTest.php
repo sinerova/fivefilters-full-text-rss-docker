@@ -2,7 +2,6 @@
 
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/FileCache.php';
 
 /**
  * The disk cache of feed output (FileCache, which replaced Zend_Cache): entries, expiry, atomic writes,

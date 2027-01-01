@@ -3,7 +3,7 @@ variable "IMAGE" {
 }
 
 variable "VERSION" {
-	default = "2026.12.1"
+	default = "2027.1.1"
 }
 
 # The image and its source image are built together, from the same stages, so that the source

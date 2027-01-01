@@ -2,8 +2,6 @@
 
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/Srcset.php';
-require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
 
 /**
  * The parser and serializer of HtmlSanitizer (PHP's Dom\HTMLDocument), as Readability, the extractor and the
@@ -14,9 +12,9 @@ require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
 final class Html5ParserTest extends TestCase
 {
     /** Parse, then serialize the body without the XSS filter (the xss=0 output). */
-    private static function roundTrip(string $html, string $parser = 'html5php'): string
+    private static function roundTrip(string $html): string
     {
-        return HtmlSanitizer::toHtml(HtmlSanitizer::body(HtmlSanitizer::parse($html, $parser)), false, true);
+        return HtmlSanitizer::toHtml(HtmlSanitizer::body(HtmlSanitizer::parse($html)), false, true);
     }
 
     public function testFormFeedInAttributeValueDoesNotCreateNewAttribute(): void
@@ -49,10 +47,8 @@ final class Html5ParserTest extends TestCase
 
     public function testEntitiesAndUtf8RoundTrip(): void
     {
-        foreach (array('html5php', 'libxml') as $parser) {
-            $out = self::roundTrip('<!DOCTYPE html><html><body><article><p>caf&eacute; na&iuml;ve &amp; ü</p></article></body></html>', $parser);
-            $this->assertSame('<article><p>café naïve &amp; ü</p></article>', $out, $parser);
-        }
+        $out = self::roundTrip('<!DOCTYPE html><html><body><article><p>caf&eacute; na&iuml;ve &amp; ü</p></article></body></html>');
+        $this->assertSame('<article><p>café naïve &amp; ü</p></article>', $out);
     }
 
     public function testMetaCharsetDoesNotOverrideUtf8(): void
@@ -64,12 +60,10 @@ final class Html5ParserTest extends TestCase
 
     public function testElementsAreInNoNamespaceSoXpathMatchesWithoutPrefix(): void
     {
-        foreach (array('html5php', 'libxml') as $parser) {
-            $dom = HtmlSanitizer::parse('<html><body><div id="a"><p class="x">hi</p><svg><title>t</title></svg></div></body></html>', $parser);
-            $xp = new Dom\XPath($dom);
-            $this->assertSame(1, $xp->query('//p[@class="x"]')->length, $parser);
-            $this->assertNull($dom->getElementsByTagName('p')->item(0)->namespaceURI, $parser);
-        }
+        $dom = HtmlSanitizer::parse('<html><body><div id="a"><p class="x">hi</p><svg><title>t</title></svg></div></body></html>');
+        $xp = new Dom\XPath($dom);
+        $this->assertSame(1, $xp->query('//p[@class="x"]')->length);
+        $this->assertNull($dom->getElementsByTagName('p')->item(0)->namespaceURI);
     }
 
     public function testSerializationIsHtml5(): void

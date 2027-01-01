@@ -18,7 +18,7 @@ final class XssSanitizerCorpusTest extends TestCase
 {
     use EndpointHarness;
 
-    /** Items per request: under max_entries in docker/custom_config.php. */
+    /** Items per request: under max_entries in app/config.php. */
     private const CHUNK = 20;
 
     /** Elements the output may have: text-level and grouping content, tables and media without scripting. */

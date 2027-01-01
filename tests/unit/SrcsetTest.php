@@ -3,7 +3,6 @@
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/Srcset.php';
 
 /** 3.9.5: relative srcset URLs are rewritten to absolute form. */
 final class SrcsetTest extends TestCase
