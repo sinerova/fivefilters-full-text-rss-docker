@@ -3,8 +3,7 @@
 use PHPUnit\Framework\TestCase;
 
 /**
- * Tests the feed output adapter (app/libraries/feedwriter) without the HTTP endpoint.
- * RSS is produced by the pinned upstream mibe/FeedWriter v1.1.2 (see upstream/).
+ * Tests the feed output (app/libraries/feedwriter) without the HTTP endpoint.
  */
 final class FeedWriterTest extends TestCase
 {
@@ -173,6 +172,19 @@ final class FeedWriterTest extends TestCase
         $ns = 'http://search.yahoo.com/mrss/';
         $this->assertSame('https://example.com/m.jpg', $dom->getElementsByTagNameNS($ns, 'content')->item(0)->getAttribute('url'));
         $this->assertSame(1, $dom->getElementsByTagNameNS($ns, 'thumbnail')->length);
+    }
+
+    public function testCharactersThatXmlDoesNotAllowAreReplaced(): void
+    {
+        $f = self::sample();
+        $i = $f->createNewItem();
+        $i->setTitle("a\x01b\xFFc ]]> \u{1F600}");
+        $i->addElement('media:content', '', array('url' => "https://example.com/?a=\"&b=\x02"));
+        $f->addItem($i);
+        $dom = new DOMDocument();
+        $this->assertTrue($dom->loadXML($f->rssDocument()));
+        $this->assertSame("a_b?c ]]> \u{1F600}", $dom->getElementsByTagName('item')->item(1)->getElementsByTagName('title')->item(0)->textContent);
+        $this->assertSame('https://example.com/?a="&b=_', $dom->getElementsByTagNameNS('http://search.yahoo.com/mrss/', 'content')->item(0)->getAttribute('url'));
     }
 
     public function testRssAtomLinksSelfAlternateRelated(): void

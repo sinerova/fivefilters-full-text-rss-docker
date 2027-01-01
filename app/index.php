@@ -141,12 +141,14 @@ if (!defined('_FF_FTR_INDEX')) {
 	</div>
 	</div>
 	
+	<?php if ($options->debug === true || $options->debug === 'user') { ?>
 	<div class="control-group" style="margin-top: -15px;">
 	<label class="control-label" for="debug">Debug</label>
 	<div class="controls">
 	<input type="checkbox" name="debug" value="1" id="debug" style="margin-top: 7px;" />
 	</div>
 	</div>	
+	<?php } ?>
 	
 	</fieldset>
 	<div class="form-actions">
@@ -190,7 +192,7 @@ if (!defined('_FF_FTR_INDEX')) {
 
 	<h3>Manage and update site config files</h3>
 	<p>The site config files bundled with Full-Text RSS are part of the Docker image. To update them, use a newer image.</p>
-	<p>Advanced users can edit and test the extraction rules contained in the site config files in the <a href="admin/">admin area</a>.</p>
+	<p>Your own rules, and your changes to the bundled ones, go in the <tt>custom</tt> folder, one <tt>example.org.txt</tt> for each site.</p>
 
 	<h3>Customise this page</h3>
 	<p>If everything works fine, feel free to modify this page by following the steps below:</p>
@@ -567,12 +569,10 @@ if (!defined('_FF_FTR_INDEX')) {
 	<ul>
 		<li><a href="http://www.keyvan.net/2010/08/php-readability/">PHP Readability</a></li>
 		<li><a href="http://simplepie.org/">SimplePie</a></li>
-		<li>FeedWriter</li>
 		<li>Humble HTTP Agent</li>
 	</ul>
 	<p>Depending on your configuration, these <strong>secondary</strong> components may also be used:</p> 
 	<ul>
-		<li><a href="http://code.google.com/p/rolling-curl/">Rolling Curl</a></li>
 		<li><a href="http://pear.php.net/package/Text_LanguageDetect">Text_LanguageDetect</a> or <a href="https://github.com/lstrojny/php-cld">PHP-CLD</a> if available</li>
 	</ul>
 
@@ -611,13 +611,10 @@ if (!defined('_FF_FTR_INDEX')) {
 	<ul>
 		<li>PHP Readability: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
 		<li>SimplePie: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>
-		<li>FeedWriter (mibe/FeedWriter v1.1.2): <a href="http://www.gnu.org/licenses/gpl-3.0.html">GPL v3</a></li>
 		<li>Humble HTTP Agent: <a href="http://en.wikipedia.org/wiki/Affero_General_Public_License">AGPL v3</a></li>
-		<li>Rolling Curl: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
 		<li>Text_LanguageDetect: <a href="http://en.wikipedia.org/wiki/BSD_license">BSD</a></li>
 		<li>jQuery: <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
 		<li>Bootstrap: <a href="http://www.apache.org/licenses/LICENSE-2.0">Apache License v2</a></li>
-		<li>CodeMirror (admin pattern editor): <a href="http://opensource.org/licenses/mit-license.php">MIT</a></li>
 	</ul>
 	</div>
 	

@@ -65,7 +65,6 @@ Then open <http://localhost:8080>.
 | `/makefulltextfeed.php?url=<feed or page>` | A full-text RSS 2.0 feed |
 | `/extract.php?url=<page>` | The extracted article, as JSON |
 | `/` | A web UI that builds feed URLs for you |
-| `/admin/` | The admin area, off unless `FTR_ADMIN_PASSWORD` is set |
 
 ```text
 http://localhost:8080/makefulltextfeed.php?url=https://example.org/feed.xml&max=10
@@ -85,26 +84,25 @@ Feeds have 10 items by default and 25 at most. A blocked feed URL shows in Fresh
 
 ## Configuration
 
-Most setups only need these environment variables:
+Most setups need none of these environment variables:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `FTR_ADMIN_PASSWORD` | empty | Password for `/admin/`. Empty disables the admin area. Use a long random value. |
 | `ftr_allowed_hosts` | empty | Comma-separated hosts (with their subdomains) the service may fetch. Empty allows any public host. |
 | `ftr_<option>` | | Any other scalar option from [`app/config.php`](app/config.php), such as `ftr_max_entries`. |
 
 | Path in the container | Purpose |
 | --- | --- |
 | `/var/www/html/cache` | Cache (volume). Safe to delete. |
-| `/var/www/html/site_config/custom` | Your own site rules (`./custom`). |
+| `/var/www/html/site_config/custom` | Your own site rules (`./custom`), read-only. See [Site rules](docs/CONFIGURATION.md#site-rules). |
 
 Everything else, including the shipped security settings, limits and timeouts: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Security
 
-Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding and each connection checked against it, each redirect checked again, TLS verified, and responses capped at 10 MiB. nginx and PHP-FPM run unprivileged, scripts are stripped from output, and the admin area is off by default.
+Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding and each connection checked against it, each redirect checked again, TLS verified, and responses capped at 10 MiB. nginx and PHP-FPM run unprivileged, and scripts are stripped from output.
 
-The details and the known limitations, including a SimplePie advisory that has not been ruled out, are in [docs/HARDENING.md](docs/HARDENING.md).
+The details and the known limitations are in [docs/HARDENING.md](docs/HARDENING.md).
 
 ## Coming from heussd/fivefilters-full-text-rss-docker?
 

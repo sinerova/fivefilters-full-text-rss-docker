@@ -44,6 +44,30 @@ final class CharsetTest extends TestCase
         $this->assertStringContainsString($expected, html_entity_decode((string)reset($items), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
+    /** @return array<string, array{string, string, string}> Content-Type, rest of the XML declaration, title in the feed's character set */
+    public static function feeds(): array
+    {
+        $latin1 = "Caf\xE9";
+        return [
+            'UTF-8, not named' => ['text/xml', '', 'Café'],
+            'UTF-8, declared' => ['application/rss+xml', ' encoding="utf-8"', 'Café'],
+            'latin1 in the header' => ['application/rss+xml; charset=iso-8859-1', '', $latin1],
+            'latin1 in the header, quoted' => ['application/xml; charset="ISO-8859-1"', '', $latin1],
+            'latin1 in the header of a feed sent as HTML' => ['text/html; charset=iso-8859-1', '', $latin1],
+            'latin1, declared' => ['application/rss+xml', ' encoding="iso-8859-1"', $latin1],
+            'unknown name in the header' => ['application/rss+xml; charset=none', ' encoding="utf-8"', 'Café'],
+        ];
+    }
+
+    #[DataProvider('feeds')]
+    public function testFeedIsReadInItsCharacterSet(string $type, string $declaration, string $title): void
+    {
+        $url = self::fixtureUrl('/charset-feed.xml?') . http_build_query(['type' => $type, 'declaration' => $declaration, 'title' => $title]);
+        $rss = simplexml_load_string(self::render($url, ['accept' => 'feed']));
+        $this->assertNotFalse($rss);
+        $this->assertSame('Café', (string)$rss->channel->title);
+    }
+
     /** PHP's header() adds the space, so the fixture server cannot send such a header. */
     public function testContentTypeHeaderWithoutASpaceIsRead(): void
     {

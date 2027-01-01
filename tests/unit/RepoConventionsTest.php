@@ -2,6 +2,8 @@
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use PhpParser\Node\Stmt;
+use SebastianBergmann\Complexity\Calculator;
 
 /**
  * Repository conventions that used to be prose in AGENTS.md. Each rule is a pure function of file contents,
@@ -43,14 +45,13 @@ final class RepoConventionsTest extends TestCase
 
     /**
      * Existing call sites that open connections without going through SafeHttpUrl's own code. They are the
-     * transports SafeHttpUrl pins (RollingCurl, HumbleHttpAgent) and vendored library code the application
+     * transport SafeHttpUrl pins (HumbleHttpAgent) and vendored library code the application
      * does not reach. A new entry here needs the same review as a new transport.
      */
     private const NETWORK_ALLOWLIST = [
-        'libraries/humble-http-agent/RollingCurl.php' => ['curl_init', 'curl_multi_init', 'curl_exec', 'curl_multi_exec'],
-        // Not reachable: makefulltextfeed.php registers SimplePie_HumbleHttpAgent in place of \SimplePie\File.
+        // Not reachable: makefulltextfeed.php gives SimplePie the text of the feed (FeedOutputTest::testFeedParserNeverFetches).
         'libraries/simplepie/src/File.php' => ['curl_init', 'curl_exec', 'fsockopen', 'file_get_contents'],
-        'libraries/humble-http-agent/HumbleHttpAgent.php' => ['curl_multi_init'],
+        'libraries/humble-http-agent/HumbleHttpAgent.php' => ['curl_init', 'curl_multi_init', 'curl_multi_exec'],
         'libraries/SafeHttpUrl.php' => ['curl_init', 'curl_exec', 'stream_context_create', 'fsockopen', 'stream_socket_client', 'get_headers'],
     ];
 
@@ -150,9 +151,8 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     /** Files meant to be fetched over HTTP. No other file under app/ may be reachable through docker/nginx.conf. */
     private const SERVED = [
         'index.php', 'makefulltextfeed.php', 'extract.php', 'robots.txt', 'license.txt', 'LICENSE-Apache-2.0.txt',
-        'admin/index.php', 'admin/login.php', 'admin/edit-pattern.php',
     ];
-    private const SERVED_PREFIXES = ['css/', 'js/', 'images/', 'admin/codemirror/'];
+    private const SERVED_PREFIXES = ['css/', 'js/', 'images/'];
 
     /**
      * The conf's locations: "location = /path { ... }" by path, with the body, and the "location ^~ /prefix/ { }"
@@ -227,7 +227,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame([], self::nginxServingViolations(self::files(FTR_APP_DIR), $conf), 'A file in app/ that must be served needs a location in docker/nginx.conf and an entry in SERVED here; any other file must match no location (and gets a check in tests/container/smoke.sh).');
         // No PATH_INFO: an internal script with a suffix (/config.php/x) or a served one (/index.php/x) matches no location.
         $locations = self::nginxLocations($conf);
-        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
+        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
             $this->assertFalse(self::reachable($pathInfo, $locations), "PATH_INFO variant must reach no location in docker/nginx.conf: $pathInfo");
         }
     }
@@ -235,19 +235,26 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     public function testServedFileLintReportsSeededViolations(): void
     {
         $conf = "location / { return 404; }\nlocation = /index.php { fastcgi_pass php; }\nlocation = /config.php {\n}\n"
-            . "location ^~ /libraries/ { }\nlocation ^~ /css/ { }\nlocation ^~ /admin/ {\n    location = /admin/login.php { fastcgi_pass php; }\n    return 404;\n}\n";
+            . "location ^~ /libraries/ { }\nlocation ^~ /css/ { }\nlocation ^~ /nested/ {\n    location = /nested/extract.php { fastcgi_pass php; }\n    return 404;\n}\n";
         $this->assertSame([
             'reachable but not meant to be served: config.php',
             'PHP source would be served: config.php',
             'served but unreachable: extract.php',
             'reachable but not meant to be served: libraries/x.php',
             'PHP source would be served: libraries/x.php',
-        ], self::nginxServingViolations(['admin/login.php', 'admin/template.php', 'config.php', 'css/a.css', 'extract.php', 'helper.php', 'index.php', 'libraries/x.php'], $conf));
+        ], self::nginxServingViolations(['nested/helper.php', 'config.php', 'css/a.css', 'extract.php', 'helper.php', 'index.php', 'libraries/x.php'], $conf));
         $this->assertSame([
             'no default "location / { return 404; }"',
             'regex location: ~ \.php$',
             'PATH_INFO: fastcgi_split_path_info',
         ], self::nginxServingViolations([], "location ~ \\.php$ {\n    fastcgi_split_path_info ^(.+\\.php)(/.*)$;\n}\n"));
+    }
+
+    public function testWebUiHasAContentSecurityPolicyAndNoInlineScripts(): void
+    {
+        $html = self::read('app/index.php');
+        $this->assertStringContainsString("Content-Security-Policy: default-src 'self'; script-src 'self';", $html);
+        $this->assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)|\son\w+=/i', $html);
     }
 
     // ---------------------------------------------------------------- 4. vendored libraries are documented
@@ -396,7 +403,159 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         ], self::dockerfileCachingViolations($df));
     }
 
-    // ---------------------------------------------------------------- 7. facts that must agree
+    // ---------------------------------------------------------------- 7. new code stays simple and typed
+
+    /** The most decisions (if, loop, case, catch, ?:, &&, ||, ...) plus one that a function, or a script outside its functions, may have. */
+    private const MAX_COMPLEXITY = 10;
+
+    /** Older code over the limit, with its complexity now. Lower a number when the code gets simpler; never add or raise one. */
+    private const COMPLEX = [
+        'config.php (script)' => 12,
+        'index.php (script)' => 15,
+        'libraries/FileCache.php FileCache::sweep' => 19,
+        'libraries/HtmlSanitizer.php HtmlSanitizer::safeCopy' => 14,
+        'libraries/HtmlSanitizer.php HtmlSanitizer::toHtml' => 12,
+        'libraries/HtmlToText.php HtmlToText::element' => 22,
+        'libraries/HtmlToText.php HtmlToText::flush' => 13,
+        'libraries/JsonLd.php JsonLd::extract' => 23,
+        'libraries/JsonLd.php JsonLd::names' => 14,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::isPublicIp' => 21,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::resolve' => 26,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::resolvePublicIps' => 16,
+        'libraries/Srcset.php Srcset::filter' => 13,
+        'libraries/Srcset.php Srcset::parse' => 17,
+        'libraries/content-extractor/ContentExtractor.php ContentExtractor::findMarkedElements' => 32,
+        'libraries/content-extractor/ContentExtractor.php ContentExtractor::process' => 176,
+        'libraries/content-extractor/SiteConfig.php SiteConfig::build' => 23,
+        'libraries/content-extractor/SiteConfig.php SiteConfig::build_from_array' => 15,
+        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::__construct' => 12,
+        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::fetchAllOnce' => 39,
+        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::get' => 18,
+        'libraries/humble-http-agent/HumbleHttpAgent.php HumbleHttpAgent::parseMetaRefresh' => 12,
+        'libraries/readability/Readability.php Readability::cleanConditionally' => 43,
+        'libraries/readability/Readability.php Readability::grabArticle' => 57,
+        'libraries/readability/Readability.php Readability::initializeNode' => 20,
+        'libraries/readability/Readability.php Readability::prepArticle' => 16,
+        'makefulltextfeed.php (script)' => 321,
+        'makefulltextfeed.php get_self_query' => 14,
+        'makefulltextfeed.php get_single_page' => 25,
+        'makefulltextfeed.php get_trusted_base_url' => 18,
+    ];
+
+    /** Older files without declare(strict_types=1). Never add one. */
+    private const NOT_STRICT = [
+        'cleancache.php',
+        'config.php',
+        'extract.php',
+        'index.php',
+        'libraries/DisableSimplePieSanitize.php',
+        'libraries/FileCache.php',
+        'libraries/HostList.php',
+        'libraries/HtmlSanitizer.php',
+        'libraries/HtmlToText.php',
+        'libraries/JsonLd.php',
+        'libraries/SafeHttpUrl.php',
+        'libraries/Srcset.php',
+        'libraries/content-extractor/ContentExtractor.php',
+        'libraries/content-extractor/SiteConfig.php',
+        'libraries/feedwriter/FeedItem.php',
+        'libraries/feedwriter/FeedWriter.php',
+        'libraries/humble-http-agent/HumbleHttpAgent.php',
+        'libraries/humble-http-agent/HumbleHttpAgentDummy.php',
+        'libraries/readability/Readability.php',
+        'makefulltextfeed.php',
+    ];
+
+    /** Errors that tests/phpstan-baseline.neon ignores. Lower it when the baseline gets smaller; never raise it. */
+    private const PHPSTAN_BASELINE = 2531;
+
+    /** @return string[] the application's own PHP files, relative to app/ */
+    private static function ownPhpFiles(): array
+    {
+        return array_values(array_filter(self::files(FTR_APP_DIR), static fn($f) => str_ends_with($f, '.php')
+            && !preg_match('~^libraries/(simplepie|language-detect)/|^cache/|^site_config/~', $f)));
+    }
+
+    /** @return array<string, int> complexity of each function in $php over the limit, and of "(script)", the code outside them */
+    public static function complexFunctions(string $php): array
+    {
+        $script = [];
+        $declarations = [];
+        foreach ((new PhpParser\ParserFactory())->createForHostVersion()->parse($php) ?? [] as $statement) {
+            if ($statement instanceof Stmt\ClassLike || $statement instanceof Stmt\Function_ || $statement instanceof Stmt\Namespace_ || $statement instanceof Stmt\Use_) {
+                $declarations[] = $statement;
+            } else {
+                $script[] = $statement;
+            }
+        }
+        $declarations[] = new Stmt\Function_('script', ['stmts' => $script]);
+        $complex = [];
+        foreach ((new Calculator())->calculateForAbstractSyntaxTree($declarations) as $function) {
+            if ($function->cyclomaticComplexity() > self::MAX_COMPLEXITY) {
+                $complex[$function->name() === 'script' ? '(script)' : $function->name()] = $function->cyclomaticComplexity();
+            }
+        }
+        return $complex;
+    }
+
+    public function testFunctionsStaySimple(): void
+    {
+        $complex = [];
+        foreach (self::ownPhpFiles() as $file) {
+            foreach (self::complexFunctions(self::read('app/' . $file)) as $name => $complexity) {
+                $complex["$file $name"] = $complexity;
+            }
+        }
+        ksort($complex);
+        $this->assertSame(self::COMPLEX, $complex, 'Split a function over the limit, or return early. If you made older code simpler, lower its number in COMPLEX.');
+    }
+
+    public function testComplexityLintReportsSeededViolations(): void
+    {
+        $ifs = str_repeat('if ($a) { $b = 1; } ', self::MAX_COMPLEXITY);
+        $this->assertSame(
+            ['K::many' => 11, 'many' => 11, '(script)' => 11],
+            self::complexFunctions("<?php class K { function many(\$a) { $ifs } function few(\$a) { if (\$a) {} } } function many(\$a) { $ifs } $ifs")
+        );
+    }
+
+    /** @return bool whether $php starts with declare(strict_types=1) */
+    public static function isStrict(string $php): bool
+    {
+        return preg_match('~^<\?php\s+(?:(?://|#).*\n\s*|/\*.*?\*/\s*)*declare\(strict_types=1\);~s', $php) === 1;
+    }
+
+    public function testNewFilesDeclareStrictTypes(): void
+    {
+        $loose = array_values(array_filter(self::ownPhpFiles(), static fn($f) => !self::isStrict(self::read('app/' . $f))));
+        $this->assertSame(self::NOT_STRICT, $loose, 'A new PHP file starts with declare(strict_types=1). If an older one now does, remove it from NOT_STRICT.');
+    }
+
+    public function testStrictTypesLintReportsSeededViolations(): void
+    {
+        $this->assertTrue(self::isStrict("<?php\n// note\n/* more */\ndeclare(strict_types=1);\n"));
+        $this->assertFalse(self::isStrict("<?php\n\$x = 'declare(strict_types=1);';"));
+        $this->assertFalse(self::isStrict("<?php\ndeclare(strict_types=0);"));
+    }
+
+    /** @return int how many errors a PHPStan baseline ignores */
+    public static function baselineErrors(string $neon): int
+    {
+        preg_match_all('~^\s*count: (\d+)$~m', $neon, $m);
+        return array_sum(array_map('intval', $m[1]));
+    }
+
+    public function testPhpstanBaselineOnlyShrinks(): void
+    {
+        $this->assertSame(self::PHPSTAN_BASELINE, self::baselineErrors(self::read('tests/phpstan-baseline.neon')), 'Fix new PHPStan errors instead of adding them to the baseline. If it got smaller, lower PHPSTAN_BASELINE.');
+    }
+
+    public function testBaselineLintCountsErrors(): void
+    {
+        $this->assertSame(5, self::baselineErrors("parameters:\n\tignoreErrors:\n\t\t-\n\t\t\tcount: 2\n\t\t\tpath: a\n\t\t-\n\t\t\tcount: 3\n"));
+    }
+
+    // ---------------------------------------------------------------- 8. facts that must agree
 
     public function testSourceLinksAndReleaseNotesAgreeWithTheBuild(): void
     {

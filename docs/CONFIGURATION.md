@@ -4,11 +4,7 @@ Settings live in `docker/custom_config.php`, which the image copies to `custom_c
 
 ## Environment variables
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `FTR_ADMIN_PASSWORD` | empty | Admin password. **Empty disables the admin area.** Use a long random value. |
-
-Any scalar option can also be set from the environment as `ftr_<option>` (for example `ftr_max_entries: 5`). The host and URL lists accept comma-separated values:
+Any scalar option can be set from the environment as `ftr_<option>` (for example `ftr_max_entries: 5`). The host and URL lists accept comma-separated values:
 
 | Environment variable | Meaning |
 | --- | --- |
@@ -23,11 +19,25 @@ These restrictions are about which sites the service will fetch for people who c
 
 | Option | Shipped value | Meaning |
 | --- | --- | --- |
-| `debug` | `'admin'` | Debug output is only shown to a logged-in admin. |
+| `debug` | `false` | No debug output. With `true` (`ftr_debug=true`), anyone who can reach the service can add `&debug` to a request and see each step, including the headers sent to other sites (site rules can hold cookies). Turn it on only while you need it. |
 | `user_submitted_config` | `false` | Users cannot supply their own site rules via the URL. |
 | `xss_filter` | `true` | Scripts and event-handler attributes are removed from every response. See [Limitations](HARDENING.md#limitations) before changing it. |
 
 Behaviour from the upstream `config.php` (caching, rate limits, allowed/blocked hosts) can be changed in `custom_config.php`.
+
+## Site rules
+
+To change how a site is extracted, put a file in `./custom` named after its host, without `www.`: `example.org.txt`, or `.example.org.txt` for all its subdomains. It is combined with the bundled rule for the same host (in `/var/www/html/site_config/standard`), and comes first. The format is described by [FiveFilters](https://help.fivefilters.org/full-text-rss/site-patterns.html).
+
+```text
+title: //h1
+body: //div[@id='article']
+strip: //div[@class='newsletter']
+```
+
+- The service only reads the folder. The files must be readable by any user (`chmod 644`): PHP runs as UID 33.
+- A change applies to the next request, without a restart. A cached result stays for up to `cache_time` (120 minutes): add a parameter such as `&max=9` to see the new one sooner.
+- To see which rules match, set `ftr_debug=true` for a while and add `&debug` to the request.
 
 ## Request parameters
 
@@ -68,6 +78,6 @@ Results are cached on disk, in the `cache` volume. The cache is disposable: dele
 | Container path | Writable | Purpose |
 | --- | --- | --- |
 | `/var/www/html/cache` | yes (volume `rss-cache`) | RSS and content cache |
-| `/var/www/html/site_config/custom` | yes (bind mount `./custom`) | Your own site rules |
+| `/var/www/html/site_config/custom` | no (bind mount `./custom`, read-only) | Your own site rules |
 | everything else | no (`read_only: true`, root-owned) | Application code and bundled rules |
 | `/tmp` | tmpfs | Runtime state (nginx and PHP-FPM pid file, socket, temporary files) |

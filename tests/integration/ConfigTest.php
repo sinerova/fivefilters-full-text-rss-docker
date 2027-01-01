@@ -4,11 +4,11 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Admin credential handling, checked by loading the repo's custom_config.php in a child
+ * The shipped configuration, checked by loading the repo's custom_config.php in a child
  * process with a controlled environment. Nothing here touches the network.
  */
 #[Group('integration')]
-final class AdminConfigTest extends TestCase
+final class ConfigTest extends TestCase
 {
     /** Copies app/ plus docker/custom_config.php into a temp dir, as the image does. */
     private static function stagedAppDir(): string
@@ -35,8 +35,7 @@ final class AdminConfigTest extends TestCase
         $script = tempnam(sys_get_temp_dir(), 'ftrcfg');
         file_put_contents($script, '<?php '
             . 'require ' . var_export($dir . '/config.php', true) . '; '
-            . 'echo json_encode(array("admin" => $options->admin_credentials, "debug" => $options->debug, '
-            . '"user_submitted_config" => $options->user_submitted_config));');
+            . 'echo json_encode($options);');
         $proc = proc_open(
             escapeshellarg(PHP_BINARY) . ' -d display_errors=0 ' . escapeshellarg($script),
             array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
@@ -65,33 +64,27 @@ final class AdminConfigTest extends TestCase
         rmdir($dir);
     }
 
-    public function testAdminIsDisabledWhenPasswordIsUnset(): void
+    public function testDebugAndUserSubmittedConfigAreOffByDefault(): void
     {
         $opts = self::loadOptions();
-        $this->assertSame('', $opts['admin']['password'] ?? null, 'empty password disables admin');
-    }
-
-    public function testAdminPasswordIsReadFromEnvironment(): void
-    {
-        $opts = self::loadOptions(array('FTR_ADMIN_PASSWORD' => 's3cret-test-value'));
-        $this->assertSame('s3cret-test-value', $opts['admin']['password']);
-    }
-
-    public function testDebugIsRestrictedToAdminByDefault(): void
-    {
-        $opts = self::loadOptions();
-        $this->assertSame('admin', $opts['debug']);
-    }
-
-    public function testUserSubmittedConfigIsDisabled(): void
-    {
-        $opts = self::loadOptions();
+        $this->assertFalse($opts['debug']);
         $this->assertFalse($opts['user_submitted_config']);
     }
 
-    public function testMalformedFtrAdminCredentialsWithoutColonFailsClosed(): void
+    public function testEnvironmentOverridesOptions(): void
     {
-        $opts = self::loadOptions(array('ftr_admin_credentials' => 'nocolonpassword'));
-        $this->assertSame(array('username' => 'admin', 'password' => ''), $opts['admin']);
+        $opts = self::loadOptions(array('ftr_debug' => 'true', 'ftr_max_entries' => '7', 'ftr_error_message' => 'x', 'ftr_allowed_hosts' => 'a.example, b.example,'));
+        $this->assertTrue($opts['debug']);
+        $this->assertSame(7, $opts['max_entries']);
+        $this->assertSame('x', $opts['error_message']);
+        $this->assertSame(array('a.example', 'b.example'), $opts['allowed_hosts']);
+    }
+
+    /** The admin area is gone: compose files that still set its password keep working. */
+    public function testAdminPasswordHasNoEffect(): void
+    {
+        $opts = self::loadOptions(array('FTR_ADMIN_PASSWORD' => 's3cret', 'ftr_admin_credentials' => 'admin:s3cret'));
+        $this->assertSame(array_keys(self::loadOptions()), array_keys($opts));
+        $this->assertStringNotContainsString('s3cret', (string)json_encode($opts));
     }
 }

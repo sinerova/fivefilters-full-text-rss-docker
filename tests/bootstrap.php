@@ -13,6 +13,5 @@ define('FTR_FIXTURE_PORT', (int)(getenv('FTR_FIXTURE_PORT') ?: 8082));
 require_once FTR_APP_DIR . '/libraries/SafeHttpUrl.php';
 require_once FTR_APP_DIR . '/libraries/humble-http-agent/HumbleHttpAgent.php';
 require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
-require_once FTR_APP_DIR . '/libraries/humble-http-agent/CookieJar.php';
 
 require_once __DIR__ . '/integration/EndpointHarness.php';

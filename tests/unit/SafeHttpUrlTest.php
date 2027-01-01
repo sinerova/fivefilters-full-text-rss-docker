@@ -159,23 +159,6 @@ final class SafeHttpUrlTest extends TestCase
         $this->assertFalse(SafeHttpUrl::resolve('http://mixed-v6.example/'));
     }
 
-    public function testLegacyUnpinnableTransportsAreDisabled(): void
-    {
-        try {
-            new HumbleHttpAgent(null, HumbleHttpAgent::METHOD_FILE_GET_CONTENTS);
-            $this->fail('METHOD_FILE_GET_CONTENTS must be rejected');
-        } catch (\InvalidArgumentException $e) {
-            $this->assertStringContainsString('METHOD_CURL_MULTI', $e->getMessage());
-        }
-
-        try {
-            new HumbleHttpAgent(null, HumbleHttpAgent::METHOD_REQUEST_POOL);
-            $this->fail('METHOD_REQUEST_POOL must be rejected');
-        } catch (\InvalidArgumentException $e) {
-            $this->assertStringContainsString('METHOD_CURL_MULTI', $e->getMessage());
-        }
-    }
-
     public function testHostCacheDeduplicatesDnsLookupsWhileEnforcingUrlValidation(): void
     {
         $lookups = 0;

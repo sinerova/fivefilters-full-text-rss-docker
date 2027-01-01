@@ -1,9 +1,6 @@
 <?php
 /*
- * Feed item for Full-Text RSS. Stores elements, then builds either an upstream
- * RSS 2.0 item (FeedWriter\Item, see upstream/) or a JSON object.
- *
- * Modified for Full-Text RSS.
+ * Feed item for Full-Text RSS. Stores elements, then builds an RSS 2.0 item or a JSON object.
  */
 class FeedItem
 {
@@ -60,31 +57,22 @@ class FeedItem
     }
 
     /**
-     * Builds an upstream RSS 2.0 item. The og: and twitter: tags are left out of RSS,
+     * Builds the RSS 2.0 item. The og: and twitter: tags are left out of RSS,
      * as before; they appear only in JSON output.
      */
-    public function buildRss($feed)
+    public function buildRss()
     {
-        $item = $feed->createNewItem();
-        if (!isset($this->elements['title']) && !isset($this->elements['description'])) {
-            $item->addElement('description', '', null, false, true);
-        }
+        $xml = "<item>\n";
+        if (!isset($this->elements['title']) && !isset($this->elements['description'])) $xml .= FeedWriter::node('description', '');
         foreach ($this->elements as $name => $values) {
-            if (preg_match('/^(twitter|og):/i', $name)) {
-                continue;
-            }
+            if (preg_match('/^(twitter|og):/i', $name)) continue;
             foreach ($values as $v) {
-                $content = is_array($v['content']) ? $v['content'] : (string)$v['content'];
-                $attributes = is_array($v['attributes']) ? array_map('strval', $v['attributes']) : null;
-                if ($name === 'guid') {
-                    $isPermaLink = isset($attributes['isPermaLink']) && $attributes['isPermaLink'] === 'true';
-                    $item->setId((string)$content, $isPermaLink);
-                    continue;
-                }
-                $item->addElement($name, $content, $attributes, false, true);
+                $attributes = $v['attributes'] ?? array();
+                if ($name === 'guid') $attributes = array('isPermaLink' => ($attributes['isPermaLink'] ?? '') === 'true' ? 'true' : 'false');
+                $xml .= FeedWriter::node($name, $v['content'], $attributes);
             }
         }
-        return $item;
+        return $xml . "</item>\n";
     }
 
     /**

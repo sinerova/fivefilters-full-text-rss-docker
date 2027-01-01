@@ -624,6 +624,43 @@ PHP);
         $this->assertStringContainsString('Invalid JSONP callback', $bad2);
     }
 
+    /** The cache holds the JSON without its callback, so each request gets its own. */
+    public function testCachedJsonpIsSentWithTheCallbackOfTheRequest(): void
+    {
+        $feedUrl = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
+        foreach (array('cbOne', 'cbTwo') as $callback) {
+            $out = self::render($feedUrl, array('format' => 'json', 'callback' => $callback), array(), array('ftr_allow_jsonp' => 'true'));
+            $this->assertStringStartsWith("$callback(", $out);
+        }
+    }
+
+    public function testDebugOutputIsOffUnlessTheConfigTurnsItOn(): void
+    {
+        $feedUrl = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT . '/feed.xml';
+        $this->assertSame('Debugging is disabled.', self::render($feedUrl, array('debug' => '1')));
+        // Older configs have 'admin', which needed the login of the removed admin area.
+        $this->assertSame('Debugging is disabled.', self::render($feedUrl, array('debug' => '1'), array(), array('ftr_debug' => 'admin')));
+        $out = self::render($feedUrl, array('debug' => '1'), array(), array('ftr_debug' => 'true'));
+        $this->assertStringContainsString("* Supplied URL: $feedUrl", $out);
+        $this->assertStringContainsString('* Done!', $out);
+    }
+
+    /** CVE-2026-111234: SimplePie <= 1.9.0 reads file:// links. It gets the text of the feed, and never fetches. */
+    public function testFeedParserNeverFetches(): void
+    {
+        $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;
+        $list = (string)tempnam(sys_get_temp_dir(), 'ftrinc');
+        $prelude = 'register_shutdown_function(static fn() => file_put_contents(' . var_export($list, true) . ', implode("\n", get_included_files())));';
+        foreach (array('/feed.xml' => '<title>Item ü &amp; one</title>', '/autodiscovery.html' => "Sorry, couldn't parse as feed", '/gone.html' => "Sorry, couldn't parse as feed") as $path => $expected) {
+            $this->assertStringContainsString($expected, self::render($base . $path, array('accept' => 'feed'), array(), array(), 'makefulltextfeed.php', $prelude));
+            $included = (string)file_get_contents($list);
+            $this->assertStringContainsString('makefulltextfeed.php', $included);
+            $this->assertStringNotContainsString('/simplepie/src/File.php', $included, $path);
+            $this->assertStringNotContainsString('/simplepie/src/Locator.php', $included, $path);
+        }
+        unlink($list);
+    }
+
     public function testHostileFeedExtractedTitlesAndJavascriptLinksAreSanitized(): void
     {
         $base = 'http://' . FTR_FIXTURE_HOST . ':' . FTR_FIXTURE_PORT;

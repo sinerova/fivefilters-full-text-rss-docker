@@ -30,10 +30,11 @@ $options->enabled = true;
 // Enable or disable debugging. When enabled debugging works by passing
 // &debug to the makefulltextfeed.php querystring.
 // Valid values:
-// true or 'user' (default) - let user decide
-// 'admin' - debug works only for logged in admin users
-// false - disabled
-$options->debug = 'admin';
+// true or 'user' - let user decide
+// false (default) or anything else - disabled
+// Anyone who can reach the service can then see debug output, such as the headers it sends to other sites.
+// Turn it on for a while with the environment variable ftr_debug=true.
+$options->debug = false;
 
 // Default entries (without access key)
 // ----------------------
@@ -216,17 +217,6 @@ $options->remove_native_ads = false;
 /////////////////////////////////////////////////
 /// RESTRICT ACCESS /////////////////////////////
 /////////////////////////////////////////////////
-
-// Admin credentials
-// ----------------------
-// Certain pages/actions, e.g. updating site patterns with our online tool, will require admin credentials.
-// To use these pages, enter a password here and you'll be prompted for it when you try to access those pages.
-// If no password or username is set, pages requiring admin privelages will be inaccessible. 
-// The default username is 'admin'.
-// If overriding with an environment variable, separate username and password with a colon, e.g.:
-// ftr_admin_credentials: admin:my-secret-password
-// Example: $options->admin_credentials = array('username'=>'admin', 'password'=>'my-secret-password');
-$options->admin_credentials = array('username'=>'admin', 'password'=>(string)getenv('FTR_ADMIN_PASSWORD'));
 
 // Hosts to allow
 // ----------------------

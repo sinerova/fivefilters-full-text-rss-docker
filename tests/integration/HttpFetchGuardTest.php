@@ -45,7 +45,7 @@ final class HttpFetchGuardTest extends TestCase
 
     private static function agent(int $timeout = 5): HumbleHttpAgent
     {
-        $agent = new HumbleHttpAgent(array('timeout' => $timeout), HumbleHttpAgent::METHOD_CURL_MULTI);
+        $agent = new HumbleHttpAgent(array('timeout' => $timeout));
         return $agent;
     }
 
@@ -211,7 +211,7 @@ final class HttpFetchGuardTest extends TestCase
 
     public function testRedirectLoopStopsAtConfiguredMaxRedirects(): void
     {
-        $agent = new HumbleHttpAgent(array('timeout' => 3, 'max_redirects' => 3), HumbleHttpAgent::METHOD_CURL_MULTI);
+        $agent = new HumbleHttpAgent(array('timeout' => 3, 'max_redirects' => 3));
         $r = $agent->get(self::base() . '/redirect-loop');
         $this->assertIsArray($r);
         $this->assertSame(302, $r['status_code']);
@@ -223,9 +223,7 @@ final class HttpFetchGuardTest extends TestCase
     {
         SafeHttpUrl::$testAllowedHosts = null;
         $proxied = new HumbleHttpAgent(
-            array('timeout' => 2, 'proxyhost' => '127.0.0.1:1'),
-            HumbleHttpAgent::METHOD_CURL_MULTI
-        );
+            array('timeout' => 2, 'proxyhost' => '127.0.0.1:1'));
         $this->assertFalse($proxied->validateUrl('http://127.0.0.1/admin'));
         $this->assertFalse($proxied->validateUrl('http://169.254.169.254/latest/meta-data/'));
         $this->assertFalse($proxied->validateUrl('file:///etc/passwd'));
@@ -261,7 +259,7 @@ final class HttpFetchGuardTest extends TestCase
 
     public function testWindowOfOneFetchesEveryUrl(): void
     {
-        $agent = new HumbleHttpAgent(array('timeout' => 5, 'max_parallel_requests' => 1), HumbleHttpAgent::METHOD_CURL_MULTI);
+        $agent = new HumbleHttpAgent(array('timeout' => 5, 'max_parallel_requests' => 1));
         $urls = array(self::base() . '/article.html', self::base() . '/nasty.html');
         $agent->fetchAll($urls);
         // Read the fetched responses directly: get() would fetch a missing URL again on its own.
@@ -271,40 +269,48 @@ final class HttpFetchGuardTest extends TestCase
         }
     }
 
+    /** A handle keeps its response until it is freed, so handles kept for a batch would double the memory it takes. */
+    public function testResponsesAreKeptInMemoryOnce(): void
+    {
+        $agent = new HumbleHttpAgent(array('timeout' => 5, 'max_parallel_requests' => 1));
+        $urls = array_map(static fn(int $i) => self::base() . "/two-mebibytes.html?$i", range(1, 8));
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        $agent->fetchAll($urls);
+        $this->assertSame(array_fill(0, 8, 2097152), array_map(static fn(array $r) => strlen($r['body']), array_values(self::requestsOf($agent))));
+        $this->assertLessThan(24 * 1048576, memory_get_peak_usage() - $before, '16 MiB of responses, and a copy of the one being read');
+    }
+
     public function testProxyConnectHeadersAreStrippedInHandleCurlResponse(): void
     {
         $agent = self::agent();
         $rawHeaders = "HTTP/1.1 200 Connection established\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: a=1\r\n\r\n";
         $body = '<html><body>ok</body></html>';
-        $req = new RollingCurlRequest('https://example.com/p');
         $agent->handleCurlResponse(
             $rawHeaders . $body,
             array('header_size' => strlen($rawHeaders), 'http_code' => 200, 'url' => 'https://example.com/p', 'curl_errno' => 0),
-            $req
+            'https://example.com/p',
+            'GET'
         );
         $reqs = self::requestsOf($agent);
         $headers = $reqs['https://example.com/p']['headers'];
         $this->assertStringStartsWith('HTTP/1.1 200 OK', $headers);
         $this->assertStringNotContainsString('Connection established', $headers);
-        $this->assertSame(array('a=1'), CookieJar::extractCookies($headers));
+        $this->assertStringContainsString('Set-Cookie: a=1', $headers);
     }
 
     public function testWallClockDeadlineAbortsImmediateAndInFlightFetches(): void
     {
         // Already-expired deadline must short-circuit without dispatching any network transfer.
         $expired = new HumbleHttpAgent(
-            array('timeout' => 5, 'deadline' => microtime(true) - 1.0),
-            HumbleHttpAgent::METHOD_CURL_MULTI
-        );
+            array('timeout' => 5, 'deadline' => microtime(true) - 1.0));
         $start = microtime(true);
         $this->assertFalse($expired->get(self::base() . '/slow'));
         $this->assertLessThan(1.0, microtime(true) - $start, 'expired deadline must return immediately');
 
         // Tight deadline must cut a 5s transfer short even when per-request timeout is 15s.
         $tight = new HumbleHttpAgent(
-            array('timeout' => 15, 'deadline' => microtime(true) + 1.0),
-            HumbleHttpAgent::METHOD_CURL_MULTI
-        );
+            array('timeout' => 15, 'deadline' => microtime(true) + 1.0));
         $start = microtime(true);
         $this->assertFalse($tight->get(self::base() . '/slow'));
         $this->assertLessThan(3.5, microtime(true) - $start, 'in-flight deadline must abort before per-request timeout');
@@ -313,9 +319,7 @@ final class HttpFetchGuardTest extends TestCase
     public function testLowSpeedGuardAbortsSlowDripResponse(): void
     {
         $agent = new HumbleHttpAgent(
-            array('timeout' => 15, 'low_speed_limit' => 1024, 'low_speed_time' => 1),
-            HumbleHttpAgent::METHOD_CURL_MULTI
-        );
+            array('timeout' => 15, 'low_speed_limit' => 1024, 'low_speed_time' => 1));
         $start = microtime(true);
         $r = $agent->get(self::base() . '/drip');
         $elapsed = microtime(true) - $start;
@@ -335,24 +339,67 @@ final class HttpFetchGuardTest extends TestCase
         $this->assertStringContainsString('UA=TestAgent/1.0X-Injected: pwnedtail', (string)$r['body']);
     }
 
-    public function testCookieJarRejectsBareTldDomainsAndControlChars(): void
+    /** The cookies that $to gets when sub.example.com sets $cookies and redirects to it. */
+    private static function cookiesAfterRedirect(array $cookies, string $to, ?HumbleHttpAgent $agent = null): string
     {
-        require_once FTR_APP_DIR . '/libraries/humble-http-agent/CookieJar.php';
-        $jar = new CookieJar();
-        $jar->storeCookies(
-            'https://sub.example.com/path',
-            array(
-                'bad1=1; Domain=.com',
-                'bad2=2; Domain=.com.',
-                'bad3=3; Domain=com',
-                'bad4=4; Domain=local',
-                "good=ok\r\nInjected; Domain=.example.com",
-            )
+        $port = ':' . FTR_FIXTURE_PORT;
+        SafeHttpUrl::$testHostIpMap = array_fill_keys(
+            array('sub.example.com' . $port, 'a.example.com' . $port, 'other.com' . $port),
+            array('127.0.0.1')
         );
-        $otherCom = $jar->getMatchingCookies('https://other.com/path');
-        $this->assertSame('', $otherCom, 'TLD-scoped cookies must never be sent to unrelated .com domains');
-        $sameSite = $jar->getMatchingCookies('https://a.example.com/path');
-        $this->assertSame('good=okInjected', $sameSite, 'valid subdomain cookie is kept with control chars stripped');
+        $url = "http://sub.example.com$port/set-cookies?" . http_build_query(array('c' => $cookies, 'to' => "http://$to$port/show-cookies"));
+        $r = ($agent ?? self::agent())->get($url);
+        self::assertIsArray($r);
+        self::assertSame(200, $r['status_code']);
+        self::assertSame(1, preg_match('/\[(.*)\]/', (string)$r['body'], $m));
+        return $m[1];
+    }
+
+    public function testCookiesFollowARedirectToTheSameSiteOnly(): void
+    {
+        $cookies = array('host=1', 'domain=2; Domain=.example.com', 'path=3; Path=/elsewhere', 'tls=4; Secure', 'old=5; Max-Age=0');
+        $this->assertSame('host=1; domain=2', self::cookiesAfterRedirect($cookies, 'sub.example.com'));
+        $this->assertSame('domain=2', self::cookiesAfterRedirect($cookies, 'a.example.com'));
+        $this->assertSame('', self::cookiesAfterRedirect($cookies, 'other.com'));
+    }
+
+    public function testCookiesSurviveTwoRedirectsAndADeletedOneDoesNotComeBack(): void
+    {
+        $port = ':' . FTR_FIXTURE_PORT;
+        SafeHttpUrl::$testHostIpMap = array('sub.example.com' . $port => array('127.0.0.1'));
+        $base = "http://sub.example.com$port";
+        $second = "$base/set-cookies?" . http_build_query(array('c' => array('b=2', 'gone=; Max-Age=0'), 'to' => "$base/show-cookies"));
+        $r = self::agent()->get("$base/set-cookies?" . http_build_query(array('c' => array('a=1; HttpOnly', 'gone=1'), 'to' => $second)));
+        $this->assertSame(1, preg_match('/\[(.*)\]/', (string)$r['body'], $m));
+        $this->assertEqualsCanonicalizing(array('a=1', 'b=2'), explode('; ', $m[1]));
+    }
+
+    public function testCookiesForATopLevelDomainAreRejected(): void
+    {
+        $cookies = array('bad1=1; Domain=.com', 'bad2=2; Domain=.com.', 'bad3=3; Domain=com', 'bad4=4; Domain=local');
+        $this->assertSame('', self::cookiesAfterRedirect($cookies, 'other.com'));
+        $this->assertSame('', self::cookiesAfterRedirect($cookies, 'sub.example.com'));
+    }
+
+    public function testCookiesOfOneFetchAreNotSentWithTheNext(): void
+    {
+        $agent = self::agent();
+        $this->assertSame('a=1', self::cookiesAfterRedirect(array('a=1'), 'sub.example.com', $agent));
+        $r = $agent->get('http://sub.example.com:' . FTR_FIXTURE_PORT . '/show-cookies?next');
+        $this->assertStringContainsString('[]', (string)$r['body']);
+    }
+
+    public function testSiteConfigCookiesReplaceThoseOfTheSite(): void
+    {
+        $agent = self::agent();
+        $agent->siteConfigBuilder = new class {
+            public function buildSiteConfig(string $url): object
+            {
+                $own = str_contains($url, '/show-cookies');
+                return (object)array('http_header' => $own ? array('cookie' => 'own=1') : array(), 'find_string' => array());
+            }
+        };
+        $this->assertSame('own=1', self::cookiesAfterRedirect(array('site=2'), 'sub.example.com', $agent));
     }
 
     /** Access the agent's per-URL request map for assertions. */

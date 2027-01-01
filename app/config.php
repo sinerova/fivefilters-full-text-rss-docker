@@ -27,8 +27,7 @@ $options->enabled = true;
 // &debug to the makefulltextfeed.php querystring.
 // Valid values:
 // true or 'user' (default) - let user decide
-// 'admin' - debug works only for logged in admin users
-// false - disabled
+// false or anything else - disabled
 $options->debug = true;
 
 // Default entries (without access key)
@@ -220,17 +219,6 @@ $options->remove_native_ads = false;
 /////////////////////////////////////////////////
 /// RESTRICT ACCESS /////////////////////////////
 /////////////////////////////////////////////////
-
-// Admin credentials
-// ----------------------
-// Certain pages/actions, e.g. updating site patterns with our online tool, will require admin credentials.
-// To use these pages, enter a password here and you'll be prompted for it when you try to access those pages.
-// If no password or username is set, pages requiring admin privelages will be inaccessible. 
-// The default username is 'admin'.
-// If overriding with an environment variable, separate username and password with a colon, e.g.:
-// ftr_admin_credentials: admin:my-secret-password
-// Example: $options->admin_credentials = array('username'=>'admin', 'password'=>'my-secret-password');
-$options->admin_credentials = array('username'=>'admin', 'password'=>'');
 
 // Hosts to allow
 // ----------------------
@@ -545,15 +533,7 @@ if (basename(__FILE__) == 'config.php') {
 		$_key = "ftr_$_key";
 		if (($_env = getenv($_key)) !== false) {
 			if (is_array($_val)) {
-				if ($_key === 'ftr_admin_credentials') {
-					$_parts = explode(':', $_env, 2);
-					if (count($_parts) === 2) {
-						$_val = array('username' => trim($_parts[0]), 'password' => trim($_parts[1]));
-					} else {
-						$_val = array('username' => 'admin', 'password' => '');
-					}
-					unset($_parts);
-				} elseif (in_array($_key, array('ftr_allowed_hosts', 'ftr_allowed_urls', 'ftr_blocked_urls'), true)) {
+				if (in_array($_key, array('ftr_allowed_hosts', 'ftr_allowed_urls', 'ftr_blocked_urls'), true)) {
 					// comma-separated list, e.g. ftr_allowed_hosts: example.com,example.org
 					$_val = array_values(array_filter(array_map('trim', explode(',', $_env)), 'strlen'));
 				}

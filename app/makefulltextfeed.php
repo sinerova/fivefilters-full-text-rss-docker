@@ -64,8 +64,6 @@ function autoload($class_name) {
 		'Readability' => 'readability/Readability.php',
 		// Include Humble HTTP Agent to allow parallel requests and response caching
 		'HumbleHttpAgent' => 'humble-http-agent/HumbleHttpAgent.php',
-		'SimplePie_HumbleHttpAgent' => 'humble-http-agent/SimplePie_HumbleHttpAgent.php',
-		'CookieJar' => 'humble-http-agent/CookieJar.php',
 		'HumbleHttpAgentDummy' => 'humble-http-agent/HumbleHttpAgentDummy.php',
 		// URL validation and the SSRF guard
 		'SafeHttpUrl' => 'SafeHttpUrl.php',
@@ -137,24 +135,12 @@ $debug_mode = false;
 $debug_show_raw_html = false;
 $debug_show_parsed_html = false;
 if (isset($_REQUEST['debug'])) {
-	if ($options->debug === true || $options->debug == 'user') {
-		$debug_mode = true;
-	} elseif ($options->debug == 'admin') {
-		require_once dirname(__FILE__).'/admin/session_csrf.php';
-		ftr_start_session($options);
-		$debug_mode = (@$_SESSION['auth'] == 1);
-	}
-	if ($debug_mode) {
-		header('Content-Type: text/plain; charset=utf-8');
-		$debug_show_raw_html = ($_REQUEST['debug'] === 'rawhtml');
-		$debug_show_parsed_html = ($_REQUEST['debug'] === 'parsedhtml');
-	} else {
-		if ($options->debug == 'admin') {
-			die('You must be logged in to the <a href="admin/">admin area</a> to see debug output.');
-		} else {
-			die('Debugging is disabled.');
-		}
-	}
+	// Any other value is off, including 'admin', which older configs have (there is no admin login any more).
+	if ($options->debug !== true && $options->debug !== 'user') die('Debugging is disabled.');
+	$debug_mode = true;
+	header('Content-Type: text/plain; charset=utf-8');
+	$debug_show_raw_html = ($_REQUEST['debug'] === 'rawhtml');
+	$debug_show_parsed_html = ($_REQUEST['debug'] === 'parsedhtml');
 }
 
 ////////////////////////////////
@@ -623,27 +609,34 @@ if ($accept !== 'html') {
 	debug("Attempting to process URL as feed");
 	// Send user agent header showing PHP (prevents a HTML response from feedburner)
 	$http->userAgentDefault = HumbleHttpAgent::UA_PHP;
-	// configure SimplePie HTTP extension class to use our HumbleHttpAgent instance
-	SimplePie_HumbleHttpAgent::set_agent($http);
+	$response = $http->get($url);
+	// Some sites refuse user agents that are not a browser: ask again as one. The agent keeps the second
+	// response, which is the page to extract if it is not a feed.
+	if ($response !== false && $response['status_code'] >= 400) {
+		$http->userAgentDefault = HumbleHttpAgent::UA_BROWSER;
+		$http->forget($url);
+		$response = $http->get($url);
+	}
 	$feed = new \SimplePie\SimplePie();
-	// some feeds use the text/html content type - force_feed tells SimplePie to process anyway
-	$feed->force_feed(true);
 	// Registry calls replace set_file_class()/set_sanitize_class(), deprecated since SimplePie 1.3
 	// (they raise E_USER_DEPRECATED). The third argument keeps the legacy-class behaviour.
-	$feed->get_registry()->register(\SimplePie\File::class, 'SimplePie_HumbleHttpAgent', true);
 	$feed->get_registry()->register(\SimplePie\Sanitize::class, 'DisableSimplePieSanitize', true);
 	// need to assign this manually it seems
 	$feed->sanitize = new DisableSimplePieSanitize();
-	//$feed->set_feed_url($url); // colons appearing in the URL's path get encoded
-	$feed->feed_url = $url;
-	$feed->set_autodiscovery_level(\SimplePie\SimplePie::LOCATOR_NONE);
 	$feed->enable_cache(false);
 	$feed->set_stupidly_fast(true);
 	$feed->enable_order_by_date(false); // we don't want to do anything to the feed
 	$feed->set_url_replacements(array());
-	// initialise the feed
-	// the @ suppresses notices which on some servers causes a 500 internal server error
-	$result = @$feed->init();
+	// SimplePie gets the text only, so it never opens a connection or a file.
+	$result = false;
+	if ($response !== false && ($response['status_code'] === 200 || $response['status_code'] > 206 && $response['status_code'] < 300)) {
+		$feed->set_raw_data($response['body']);
+		if (preg_match('/^Content-Type:.*?;\s*charset=["\']?([^"\';\s]+)/im', $response['headers'], $match)) {
+			$feed->set_input_encoding($match[1]);
+		}
+		$result = @$feed->init();
+	}
+	unset($response);
 	//$feed->handle_content_type();
 	//$feed->get_title();
 	if ($result && (!is_array($feed->data) || count($feed->data) == 0)) {
@@ -684,10 +677,8 @@ if ($accept === 'html' || !$result) {
 		public function get_permalink() { return $this->url; }
 		public function get_title() { return null; }
 		public function get_date($format='') { return false; }
-		public function get_author($key=0) { return null; }
 		public function get_authors() { return null; }
 		public function get_description() { return ''; }
-		public function get_enclosure($key=0, $prefer=null) { return null; }
 		public function get_enclosures() { return null; }
 		public function get_categories() { return null; }
 		public function get_item_tags($namespace='', $tag='') { return null; }		

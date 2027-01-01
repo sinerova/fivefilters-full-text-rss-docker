@@ -1,0 +1,32 @@
+# Static analysis of the application's own PHP, at the strictest level. Run it as tests/README.md says.
+# Known errors are in phpstan-baseline.neon, which may only get smaller (RepoConventionsTest checks that).
+includes:
+	- phpstan-baseline.neon
+	- vendor/phpstan/phpstan-strict-rules/rules.neon
+	- vendor/shipmonk/dead-code-detector/rules.neon
+	- vendor/spaze/phpstan-disallowed-calls/extension.neon
+	- vendor/spaze/phpstan-disallowed-calls/disallowed-dangerous-calls.neon
+	- vendor/spaze/phpstan-disallowed-calls/disallowed-execution-calls.neon
+	- vendor/spaze/phpstan-disallowed-calls/disallowed-insecure-calls.neon
+
+parameters:
+	level: max
+	phpVersion: 80600
+	paths:
+		- ../app
+	excludePaths:
+		# Third-party code: known to PHPStan, but not checked.
+		analyse:
+			- ../app/libraries/simplepie
+			- ../app/libraries/language-detect
+	# An ignored error needs its identifier and a reason.
+	reportIgnoresWithoutComments: true
+	disallowedFunctionCalls:
+		-
+			function: 'curl_*()'
+			message: 'fetch through HumbleHttpAgent, which checks and pins every address (SSRF).'
+			allowIn:
+				- */humble-http-agent/HumbleHttpAgent.php
+		-
+			function: 'unserialize()'
+			message: 'use json_decode(): unserialize() can create objects.'

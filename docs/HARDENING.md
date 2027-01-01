@@ -15,16 +15,16 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 
 ## Other hardening
 
-- nginx and PHP-FPM run as `www-data`, nginx on port 8080 inside the container (no root process), PHP-FPM on a Unix socket only that user can open. nginx serves an allowlist: the six PHP endpoints, the static assets and the licence texts. Everything else, including `/cache`, `/site_config`, `libraries/`, helper scripts, changelogs, config files and any PATH_INFO suffix, is a 404 that never reaches PHP. PHP-FPM workers cannot start processes (`disable_functions`).
-- Admin login and logout are POST-only with a CSRF token. Login compares credentials with `hash_equals` and regenerates the session. Sessions use `HttpOnly`, `SameSite=Lax`, strict mode, and the `Secure` flag only when HTTPS is genuinely in use.
+- nginx and PHP-FPM run as `www-data`, nginx on port 8080 inside the container (no root process), PHP-FPM on a Unix socket only that user can open. nginx serves an allowlist: the three PHP endpoints, the static assets and the licence texts. Everything else, including `/cache`, `/site_config`, `libraries/`, helper scripts, changelogs, config files and any PATH_INFO suffix, is a 404 that never reaches PHP. PHP-FPM workers cannot start processes (`disable_functions`).
+- There is no login, no session and no page that changes anything. Site rules are files that the service can only read.
 - Forwarded headers (`X-Forwarded-Proto` and similar) are trusted only when `trust_forwarded_headers` is set. `public_url` is the canonical base URL when set.
 - JSONP output is disabled by default (`allow_jsonp = false`).
-- Debug output is limited to admins.
+- Debug output is off (`debug = false`).
 - PHP `display_errors` is off. Errors go to the container log.
 - Response size, redirect, multipage, and entry limits apply (see [Configuration](CONFIGURATION.md#limits-and-timeouts)). Fetch concurrency is capped by `max_parallel_requests`.
 - The container runs with a read-only root filesystem, `cap_drop: ALL`, `no-new-privileges`, and CPU, memory, and PID limits in `compose.yml`.
 - The compose file binds the port to `127.0.0.1` by default.
-- nginx limits each client address to 32 concurrent PHP requests, 10 feed or extraction requests a second (bursts of 40) and 10 admin logins a minute, and answers `429` beyond that. Behind a reverse proxy every request has the proxy's address, so these become limits for all clients together: set per-client limits at the proxy.
+- nginx limits each client address to 32 concurrent PHP requests and 10 feed or extraction requests a second (bursts of 40), and answers `429` beyond that. Behind a reverse proxy every request has the proxy's address, so these become limits for all clients together: set per-client limits at the proxy.
 - The disk cache (`app/libraries/FileCache.php`) stores feed output as it was sent, one file per entry with a plain-text header. Nothing read from the writable cache volume is unserialized. Entries are written to a temporary file and renamed into place, with `0640` files and `0750` directories.
 - A health check requests PHP-FPM's ping through nginx, on a port (8081) that listens on loopback only.
 
@@ -33,7 +33,7 @@ Outbound requests (the target URL, feed item links and redirects) go through [`a
 - **The guard checks addresses at request time.** A malicious site that changes DNS between our check and our connection is blocked by pinning, but if the resolver returns no public address the request is refused. Targets that fail the guard return `400 This URL cannot be fetched`. The message is generic and does not say which check failed or what the host resolves to. URLs blocked by `blocked_urls` return `403`.
 - **XSS filtering is on by default** (`xss_filter = true`), using the allowlist filter in `app/libraries/HtmlSanitizer.php`: only listed elements, attributes and URL schemes (http and https, and mailto for links) are kept, so scripts, styles, event handlers, embedded content, SVG, MathML and `javascript:` links are removed. Setting it to `'user'` or `false` returns the upstream markup, and feed readers that render descriptions as HTML can then run inline handlers. Only do that for a consumer that filters HTML itself.
 - **Feed encoding:** titles are encoded once and UTF-8 is preserved (verified by tests).
-- **Bundled libraries:** SimplePie 1.9.0. HTML is parsed and serialized by PHP's own `Dom\HTMLDocument`, so no third-party HTML parser or sanitizer is bundled. SimplePie is affected by CVE-2026-111234 (`file://` read via redirects or autodiscovery links, reported for versions up to 1.9.0). Whether this deployment is exploitable has not been verified, and the fixed version has not been verified. Readability and LanguageDetect are old upstream code with no advisories found, but unverified. See [LIBRARIES.md](LIBRARIES.md) for versions, sources, licences and what could not be verified.
+- **Bundled libraries:** SimplePie 1.9.0. HTML is parsed and serialized by PHP's own `Dom\HTMLDocument`, so no third-party HTML parser or sanitizer is bundled. SimplePie is affected by CVE-2026-111234 (`file://` read via redirects or autodiscovery links, reported for versions up to 1.9.0) when it fetches. Here it never does: it gets the text of a feed that the application fetched, and its class that opens connections and files is not loaded (`FeedOutputTest::testFeedParserNeverFetches`). The fixed version has not been verified. Readability and LanguageDetect are old upstream code with no advisories found, but unverified. See [LIBRARIES.md](LIBRARIES.md) for versions, sources, licences and what could not be verified.
 - **Not audited.** Treat this as a hardened hobby-grade service, not a hardened production one.
 
 ## Scanning

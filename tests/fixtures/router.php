@@ -56,6 +56,40 @@ switch ($path) {
             . '</article></body></html>';
         return true;
 
+    case '/two-mebibytes.html': // for HttpFetchGuardTest.php
+        header('Content-Type: text/html; charset=utf-8');
+        echo str_repeat('0123456789abcdef', 131072);
+        return true;
+
+    case '/set-cookies':
+        // For HttpFetchGuardTest.php: sets each ?c[]= as a cookie and redirects to ?to=.
+        foreach ($_GET['c'] as $cookie) {
+            header('Set-Cookie: ' . $cookie, false);
+        }
+        header('Location: ' . $_GET['to'], true, 302);
+        return true;
+
+    case '/show-cookies':
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<html><body>[' . htmlspecialchars($_SERVER['HTTP_COOKIE'] ?? '') . ']</body></html>';
+        return true;
+
+    case '/charset-feed.xml':
+        // For CharsetTest.php. Without default_charset, PHP adds no charset to the Content-Type header.
+        ini_set('default_charset', '');
+        http_response_code((int)($_GET['status'] ?? 200));
+        header('Content-Type: ' . $_GET['type']);
+        echo "<?xml version=\"1.0\"{$_GET['declaration']}?><rss version=\"2.0\"><channel><title>{$_GET['title']}</title><link>http://a.example/</link>"
+            . '<description>d</description><item><title>One</title></item></channel></rss>';
+        return true;
+
+    case '/autodiscovery.html':
+        // For FeedOutputTest.php: a page whose links to feeds must not be followed by the feed parser.
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<html><head><link rel="alternate" type="application/rss+xml" href="file:///etc/passwd">'
+            . '<link rel="alternate" type="application/rss+xml" href="/feed.xml"></head><body>page</body></html>';
+        return true;
+
     case '/feed.xml':
         header('Content-Type: application/rss+xml; charset=utf-8');
         readfile(__DIR__ . '/feed.xml');

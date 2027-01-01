@@ -24,7 +24,7 @@ fi
 echo "Using container CLI: $CTR"
 
 cleanup() {
-  "$CTR" rm -f "$NAME" "$NAME-admin" "$NAME-kill" "$NAME-command" >/dev/null 2>&1
+  "$CTR" rm -f "$NAME" "$NAME-env" "$NAME-kill" "$NAME-command" >/dev/null 2>&1
   "$CTR" volume rm "$NAME-cache" "$NAME-custom" >/dev/null 2>&1
 }
 trap cleanup EXIT
@@ -36,7 +36,7 @@ start() {
 }
 start "$NAME" -v "$NAME-cache:/var/www/html/cache" -v "$NAME-custom:/var/www/html/site_config/custom"
 # The containers of the last sections start now too, so that the test waits once for the health checks, not three times.
-start "$NAME-admin" -e FTR_ADMIN_PASSWORD=smoke-test-password -e ftr_allowed_hosts=example.org
+start "$NAME-env" -e ftr_allowed_hosts=example.org
 start "$NAME-kill"
 
 # Podman ignores HEALTHCHECK in OCI-format images, so fall back to the same probe the image uses.
@@ -90,7 +90,7 @@ check "no process runs as root" 'u=$(uids); [ -n "$u" ] && ! echo "$u" | grep -q
 check "app code is not writable" '! ex "touch /var/www/html/index.php 2>/dev/null"'
 check "bundled site rules are not writable" '! ex "touch /var/www/html/site_config/standard/x 2>/dev/null"'
 check "cache is writable" 'ex "touch /var/www/html/cache/rss/w"'
-check "custom rules dir is writable" 'ex "touch /var/www/html/site_config/custom/w"'
+check "custom rules dir is not writable" '! ex "touch /var/www/html/site_config/custom/w 2>/dev/null"'
 check "root fs is read-only elsewhere" '! ex "touch /etc/x 2>/dev/null"'
 check "PHP-FPM listens on a socket only its user can use" '[ "$(ex "stat -c %a:%U /tmp/php-fpm.sock")" = 600:www-data ]'
 
@@ -105,9 +105,7 @@ http "$BASE/makefulltextfeed.php?url=http://10.0.0.5/" >/dev/null
 check "blocked body is generic" '[ "$(ex "cat /tmp/body")" = "This URL cannot be fetched" ]'
 check "extract.php rejects loopback with 400" '[ "$(http "$BASE/extract.php?url=http://127.0.0.1/")" = 400 ]'
 check "array url query parameter returns 400 not 500" '[ "$(http "$BASE/makefulltextfeed.php?url[]=http://example.com")" = 400 ]'
-check "/admin redirects to /admin/ (relative Location)" 'headers $BASE/admin | grep -qx "Location: /admin/"'
-check "/admin/ is admin/index.php (403: no admin password)" '[ "$(http $BASE/admin/)" = 403 ] && [ "$(ex "cat /tmp/body")" = "Admin area is disabled." ]'
-check "static files are served" '[ "$(http $BASE/css/bootstrap.min.css)" = 200 ] && [ "$(http $BASE/js/index.js)" = 200 ] && [ "$(http $BASE/images/agplv3.png)" = 200 ] && [ "$(http $BASE/admin/codemirror/LICENSE)" = 200 ]'
+check "static files are served" '[ "$(http $BASE/css/bootstrap.min.css)" = 200 ] && [ "$(http $BASE/js/index.js)" = 200 ] && [ "$(http $BASE/images/agplv3.png)" = 200 ]'
 check "licence texts and robots.txt are served" '[ "$(http $BASE/robots.txt)" = 200 ] && [ "$(http $BASE/license.txt)" = 200 ] && [ "$(http $BASE/LICENSE-Apache-2.0.txt)" = 200 ]'
 check "feed.xsl is served as XSLT" 'headers $BASE/css/feed.xsl | grep -qix "Content-Type: application/xslt+xml"'
 
@@ -115,10 +113,8 @@ check "feed.xsl is served as XSLT" 'headers $BASE/css/feed.xsl | grep -qix "Cont
 # every PHP file: none reaches PHP or is served as a file.
 for p in /cache/ /cache/rss/ /site_config/ /site_config/standard/ /libraries/ /libraries/simplepie/autoloader.php \
   /cleancache.php /config.php /custom_config.php /custom_index.php /custom_init.php /ubuntu-16.04.pp /changelog.txt \
-  /UPDATING.txt /README.txt /README.md /admin/require_login.php /admin/session_csrf.php \
-  /admin/template.php /admin/x.txt /index.php/x /config.php/x /cleancache.php/x /custom_config.php/x \
-  /makefulltextfeed.php/x /extract.php/x /admin/login.php/x /admin/require_login.php/x /admin/session_csrf.php/x \
-  /admin/template.php/x /INDEX.PHP /Config.php /css/../config.php /css/%2e%2e/config.php \
+  /UPDATING.txt /README.txt /README.md /admin /admin/ /admin/login.php /index.php/x /config.php/x \
+  /cleancache.php/x /custom_config.php/x /makefulltextfeed.php/x /extract.php/x /INDEX.PHP /Config.php /css/../config.php /css/%2e%2e/config.php \
   /.git/config; do
   check "$p is not served (404, no PHP source)" "unserved '$p'"
 done
@@ -126,11 +122,9 @@ check "the FPM ping is not on the public port" '[ "$(http $BASE/fpm-ping)" = 404
 
 check "index.php sends the security headers once, and a CSP" 'h=$(headers $BASE/index.php); [ "$(echo "$h" | grep -ci "^X-Frame-Options: DENY$")" = 1 ] && [ "$(echo "$h" | grep -ci "^X-Content-Type-Options: nosniff$")" = 1 ] && echo "$h" | grep -qix "Referrer-Policy: no-referrer" && echo "$h" | grep -qi "^Content-Security-Policy:"'
 check "static files and 404s send the security headers" 'headers $BASE/css/feed.css | grep -qix "X-Frame-Options: DENY" && headers $BASE/config.php | grep -qix "X-Content-Type-Options: nosniff"'
-check "admin/login.php sends a CSP" 'headers $BASE/admin/login.php | grep -qi "^Content-Security-Policy:"'
 check "no version in the Server header, no X-Powered-By" 'h=$(headers $BASE/index.php); echo "$h" | grep -qx "Server: nginx" && ! echo "$h" | grep -qi "^X-Powered-By"'
 check "HTML, CSS and XSLT are compressed" 'for u in /index.php /css/bootstrap.min.css /css/feed.xsl; do headers "$BASE$u" --compressed | grep -qix "Content-Encoding: gzip" || exit 1; done'
 check "XML and JSON responses are compressed (configuration)" 't=$(ex "nginx -e stderr -T 2>/dev/null" | tr -s " \n" "  " | grep -o "gzip_types [^;]*"); for type in application/rss+xml application/xml text/xml application/json; do echo "$t " | grep -q " $type " || exit 1; done'
-check "admin pages are not compressed (BREACH)" '! headers $BASE/admin/login.php --compressed | grep -qi "^Content-Encoding:"'
 check "a request body over 1 MiB is refused" '[ "$(ex "head -c 1100000 /dev/zero | curl -s -o /dev/null -w %{http_code} --data-binary @- $BASE/index.php")" = 413 ]'
 
 check "allow_url_fopen is off and OPcache timestamps are disabled" 'i=$(ex "php -i"); echo "$i" | grep -qx "allow_url_fopen => Off => Off" && echo "$i" | grep -qx "opcache.validate_timestamps => Off => Off"'
@@ -142,13 +136,13 @@ check "PHP has no readline (neither GNU Readline nor libedit)" '! ex "php -m | g
 check "the image says where its source code is" 'ex "grep -q -- \"-source\" /usr/local/share/doc/SOURCE-CODE.txt"'
 check "PHP is 8.6 (NTS) and has mbstring, OPcache and sodium (the 8.6 base image has no mbstring)" 'ex "php -v | grep -q \"^PHP 8\\.6\\..*(NTS)\"" && ex "php-fpm -v | grep -q \"(fpm-fcgi).*(NTS)\"" && ex "php -m | grep -qix mbstring" && ex "php -m | grep -qix \"Zend OPcache\"" && ex "php -m | grep -qix sodium"'
 check "the command line can still start processes" 'ex "php -r \"exec(\\\"true\\\", \\\$o, \\\$r); exit(\\\$r);\""'
-check "admin is disabled without a password" 'ex "php -r \"require \\\"/var/www/html/config.php\\\"; exit(\\\$options->admin_credentials[\\\"password\\\"]===\\\"\\\" ? 0 : 1);\"" && [ "$(http $BASE/admin/login.php)" = 403 ]'
+check "debug output is off" 'http "$BASE/makefulltextfeed.php?url=example.org&debug" >/dev/null; [ "$(ex "cat /tmp/body")" = "Debugging is disabled." ]'
 
 # What a PHP-FPM worker sees, from a FastCGI request on its socket for a script in /tmp.
 fpm_probe() {
   "$CTR" exec -i "$1" sh -c 'cat > /tmp/fcgi.php' <<'PHP'
 <?php
-file_put_contents('/tmp/probe.php', '<?php echo json_encode(["disabled" => ini_get("disable_functions"), "exec" => function_exists("exec"), "password" => getenv("FTR_ADMIN_PASSWORD"), "hosts" => getenv("ftr_allowed_hosts")]);');
+file_put_contents('/tmp/probe.php', '<?php echo json_encode(["disabled" => ini_get("disable_functions"), "exec" => function_exists("exec"), "hosts" => getenv("ftr_allowed_hosts")]);');
 $s = stream_socket_client('unix:///tmp/php-fpm.sock', $errno, $error, 3) or exit(1);
 $record = static fn(int $type, string $body) => pack('CCnnCx', 1, $type, 1, strlen($body), 0) . $body;
 $params = '';
@@ -176,27 +170,16 @@ check "still healthy after requests" '[ "$(health "$NAME")" = healthy ]'
 
 # Write footprint: after serving requests, nothing outside the allowed paths changed.
 # Podman reports the /etc directory itself as changed at startup (before any request); entries under /etc still count.
-changed=$("$CTR" diff "$NAME" | grep -vxE 'C /etc' | grep -vE ' /(tmp|run|var/tmp|var/www/html/cache|var/www/html/site_config/custom)(/|$)' || true)
+changed=$("$CTR" diff "$NAME" | grep -vxE 'C /etc' | grep -vE ' /(tmp|run|var/tmp|var/www/html/cache)(/|$)' || true)
 check "no filesystem changes outside intended paths" '[ -z "$changed" ]'
 [ -n "$changed" ] && echo "$changed"
 
-# Environment: FTR_ADMIN_PASSWORD and ftr_* options reach PHP-FPM (clear_env = no), and the admin login works.
-healthy "$NAME-admin"
-probe=$(fpm_probe "$NAME-admin")
-check "PHP-FPM workers get FTR_ADMIN_PASSWORD and ftr_* variables" 'echo "$probe" | grep -q "\"password\":\"smoke-test-password\"" && echo "$probe" | grep -q "\"hosts\":\"example.org\""'
-# admin_login PASSWORD: logs in with the form's CSRF token; prints the login's status and redirect, then the
-# status of admin/index.php with the session.
-admin_login() {
-  "$CTR" exec "$NAME-admin" sh -c '
-    j=/tmp/jar-$$; b=http://127.0.0.1:8080/admin
-    token=$(curl -s -c $j $b/login.php | sed -n "s/.*name=\"csrf_token\" value=\"\([0-9a-f]*\)\".*/\1/p")
-    curl -s -b $j -c $j -o /dev/null -w "%{http_code} %{redirect_url} " --data "csrf_token=$token&username=admin&pass=$1" $b/login.php
-    curl -s -b $j -o /dev/null -w "%{http_code}" $b/index.php' sh "$1"
-}
-check "admin login works with FTR_ADMIN_PASSWORD" '[ "$(admin_login smoke-test-password)" = "302 http://127.0.0.1:8080/admin/index.php 200" ]'
-check "a wrong admin password is refused" '[ "$(admin_login wrong-password)" = "200  302" ]'
+# Environment: ftr_* options reach PHP-FPM (clear_env = no).
+healthy "$NAME-env"
+probe=$(fpm_probe "$NAME-env")
+check "PHP-FPM workers get ftr_* variables" 'echo "$probe" | grep -q "\"hosts\":\"example.org\""'
 # Without ftr_allowed_hosts this address gets the SSRF guard's 400 (above); with it, the allowed_hosts check's 403.
-check "ftr_allowed_hosts reaches PHP-FPM (other hosts are refused)" '[ "$("$CTR" exec "$NAME-admin" curl -s -o /dev/null -w %{http_code} "http://127.0.0.1:8080/makefulltextfeed.php?url=http://10.0.0.5/")" = 403 ]'
+check "ftr_allowed_hosts reaches PHP-FPM (other hosts are refused)" '[ "$("$CTR" exec "$NAME-env" curl -s -o /dev/null -w %{http_code} "http://127.0.0.1:8080/makefulltextfeed.php?url=http://10.0.0.5/")" = 403 ]'
 
 # A command is refused at once; the servers would otherwise start and "run IMAGE php -v" would never return.
 timeout 20 "$CTR" run --rm --name "$NAME-command" "$IMG" php -v >/dev/null 2>&1

@@ -9,7 +9,7 @@ This repository has several parts, and each has its own licence. The image carri
 | Documentation and tests (`docs/`, `tests/`, `Readme.md`, `AGENTS.md`), except `docs/calls.http` | **GNU AGPL v3 or later** (root [`LICENSE`](../LICENSE)) | `docs/`, `tests/`, repository root |
 | Docker wrapper files (`Dockerfile`, `compose.yml`, `docker-bake.hcl`, the rest of `docker/`), and `docs/calls.http` from the original repository | **MIT** ([`LICENSE-MIT`](../LICENSE-MIT)) | repository root, `docker/`, `docs/` |
 | Site rules (`fivefilters/ftr-site-config`, pinned commit) | CC0 1.0, per upstream | fetched at build time |
-| Bundled libraries | Each keeps its own licence | `app/libraries/*/`, `app/css/`, `app/js/`, `app/admin/codemirror/` |
+| Bundled libraries | Each keeps its own licence | `app/libraries/*/`, `app/css/`, `app/js/` |
 
 ## Notes
 
@@ -19,10 +19,8 @@ This repository has several parts, and each has its own licence. The image carri
 
 ## Bundled components
 
-- FeedWriter (`app/libraries/feedwriter/upstream/`): GPL-3.0-or-later, mibe/FeedWriter v1.1.2 (`COPYING`, `NOTICE.md`).
 - SimplePie 1.9.0 (`app/libraries/simplepie/`): BSD-3-Clause, and MIT for `src/HTTP/Response.php` (PHP-FIG). Texts in `LICENSES/`, as shipped upstream.
-- Apache-2.0 components: Readability (`app/libraries/readability/Readability.php`), Rolling Curl (`app/libraries/humble-http-agent/RollingCurl.php`) and Bootstrap 2.0.3 (`app/css/`, `app/js/`). Licence text: [`app/LICENSE-Apache-2.0.txt`](../app/LICENSE-Apache-2.0.txt). Files changed in this fork say so in their header.
-- CodeMirror 2.31/2.32 (`app/admin/codemirror/`): MIT (`LICENSE`).
+- Apache-2.0 components: Readability (`app/libraries/readability/Readability.php`) and Bootstrap 2.0.3 (`app/css/`, `app/js/`). Licence text: [`app/LICENSE-Apache-2.0.txt`](../app/LICENSE-Apache-2.0.txt). Files changed in this fork say so in their header.
 - Text_LanguageDetect (`app/libraries/language-detect/`), code and data (`lang.dat`, `unicode_blocks.dat`): BSD (`LICENSE-BSD-3-Clause.txt`). Upstream's references point to both the 2-clause and the 3-clause wording, and the bundled 3-clause text meets either. The training text behind `lang.dat` is of unknown origin; the file holds only 3-character frequency statistics. See `NOTICE.md` there.
 - jQuery 1.7.2 (`app/js/jquery.min.js`): MIT. The file keeps its copyright header, which is what jQuery's licence asks for.
 

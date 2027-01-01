@@ -20,15 +20,14 @@
  *   browser resolves them; an agent's transfers share one connection cache and TLS session cache (not DNS); and
  *   before each request is sent, a check stops it unless its connection, new or reused, is to a vetted address.
  * - 2026-12-21: international URLs are converted to ASCII by SafeHttpUrl::normalise(), not stripped.
+ * - 2027-01-01: the rolling window is transfer(), and libcurl keeps the cookies of a redirect chain (they were
+ *   Rolling Curl and CookieJar).
  */
 
 require_once dirname(__FILE__).'/../SafeHttpUrl.php';
 
 class HumbleHttpAgent
 {
-	const METHOD_REQUEST_POOL = 1;
-	const METHOD_CURL_MULTI = 2;
-	const METHOD_FILE_GET_CONTENTS = 4;
 	// Upper bound for a single response body (bytes). Larger responses are aborted.
 	const MAX_RESPONSE_BYTES = 10485760;
 	const MAX_REDIRECTS = 5;
@@ -47,7 +46,8 @@ class HumbleHttpAgent
 	protected $maxResponseBytes = self::MAX_RESPONSE_BYTES;
 	protected $deadline = 0.0;
 	protected $curlOptions;
-	protected $cookieJar = array();
+	/** @var array<string, list<string>> libcurl's cookies of each redirect chain, by original URL. Not its handle, which would keep the response too. */
+	private array $cookies = array();
 	protected $hostIpCache = array();
 	protected $share;
 	public $debug = false;
@@ -75,21 +75,9 @@ class HumbleHttpAgent
 	//TODO: set max file size
 	//TODO: normalise headers
 	
-	function __construct($requestOptions=null, $method=null) {
+	function __construct($requestOptions=null) {
 		$this->userAgentDefault = self::UA_BROWSER;
 		$this->referer = self::REF_GOOGLE;
-		// Only METHOD_CURL_MULTI is allowed because legacy transports (pecl_http RequestPool
-		// and file_get_contents) cannot pin resolved IPs via CURLOPT_RESOLVE against DNS rebinding.
-		if ($method !== null && $method !== self::METHOD_CURL_MULTI) {
-			throw new \InvalidArgumentException(
-				'Unsupported HTTP transport method; only HumbleHttpAgent::METHOD_CURL_MULTI is supported.'
-			);
-		}
-		if (!function_exists('curl_multi_init')) {
-			throw new \RuntimeException('cURL multi support is required for HumbleHttpAgent::METHOD_CURL_MULTI.');
-		}
-		require_once(dirname(__FILE__).'/RollingCurl.php');
-
 		$this->requestOptions = array(
 			'timeout' => 15,
 			'low_speed_limit' => 1024,
@@ -353,7 +341,7 @@ class HumbleHttpAgent
 			$this->fetchAllOnce($this->redirectQueue, $isRedirect=true);
 		}
 		$this->redirectQueue = array();
-		$this->deleteCookies();
+		$this->cookies = array();
 	}
 	
 	// fetch all URLs without following redirects
@@ -362,8 +350,7 @@ class HumbleHttpAgent
 		if (empty($urls)) return;
 
 		$this->debug('Starting parallel fetch (curl_multi_*, rolling window '.$this->maxParallelRequests.' for '.count($urls).' URLs)');
-		$pool = new RollingCurl(array($this, 'handleCurlResponse'));
-		$pool->window_size = $this->maxParallelRequests;
+		$pool = array();
 		$dispatched = array();
 
 		foreach ($urls as $orig => $url) {
@@ -396,7 +383,7 @@ class HumbleHttpAgent
 				$scHeaders = $this->siteConfigBuilder->buildSiteConfig($req_url)->http_header;
 			}
 			$headerValues = array(
-				'Cookie' => $scHeaders['cookie'] ?? $this->getCookies($orig, $req_url),
+				'Cookie' => $scHeaders['cookie'] ?? '',
 				'User-Agent' => $scHeaders['user-agent'] ?? $this->userAgentDefault,
 				'Referer' => $scHeaders['referer'] ?? $this->referer, // for picky sites
 				'Accept-Encoding' => $scHeaders['accept-encoding'] ?? 'gzip',
@@ -434,17 +421,24 @@ class HumbleHttpAgent
 			if (!isset($reqCurlOptions[CURLOPT_PROXY])) {
 				$reqCurlOptions[CURLOPT_PREREQFUNCTION] = self::pinnedAddressCheck($target['ips']);
 			}
-			$httpRequest = new RollingCurlRequest($req_url, $_meth, null, $headers, $reqCurlOptions);
-			$httpRequest->set_original_url($orig);
+			$reqCurlOptions += array(
+				CURLOPT_URL => $req_url,
+				CURLOPT_HTTPHEADER => $headers,
+				CURLOPT_HEADER => true,
+				CURLOPT_RETURNTRANSFER => true,
+				CURLOPT_FOLLOWLOCATION => false, // each hop is validated and pinned here
+				CURLOPT_NOBODY => ($_meth === 'HEAD'),
+			);
 			$this->requests[$orig] = array('headers'=>null, 'body'=>null);
-			$pool->add($httpRequest);
+			// The site config's cookies replace those that the site set.
+			$pool[$orig] = array($_meth, $reqCurlOptions, isset($scHeaders['cookie']) ? null : $this->cookies[$orig] ?? array());
 			$dispatched[$orig] = $url;
 		}
 
 		// did we get anything into the pool?
-		if (count($pool) > 0) {
+		if ($pool) {
 			$this->debug('Sending request...');
-			$pool->execute(); // this will call handleCurlResponse() and populate $this->requests[$orig]
+			$this->transfer($pool);
 			$this->debug('Received responses');
 			foreach ($dispatched as $orig => $url) {
 				if (!isset($this->requests[$orig]['status_code'])) continue;
@@ -462,7 +456,6 @@ class HumbleHttpAgent
 					$redirectURL = self::resolveUrl($this->requests[$orig]['location'], $base_for_redir);
 					if ($redirectURL !== false && $this->validateUrl($redirectURL)) {
 						$this->debug('Redirect detected. Valid URL: '.$redirectURL);
-						$this->storeCookies($orig, $base_for_redir);
 						$this->redirectQueue[$orig] = $redirectURL;
 					} else {
 						$this->debug('Redirect detected. Invalid URL: '.$this->requests[$orig]['location']);
@@ -492,27 +485,69 @@ class HumbleHttpAgent
 		}
 	}
 	
-	public function handleCurlResponse($response, $info, $request) {
-		$orig = $request->url_original;
+	/**
+	 * Runs the requests in $pool, at most maxParallelRequests at a time.
+	 * @param array<string, array{string, array<int, mixed>, ?list<string>}> $pool method, cURL options and cookies (null: do not use any), by original URL
+	 */
+	private function transfer(array $pool): void {
+		$multi = curl_multi_init();
+		$active = array();
+		while ($pool || $active) {
+			while ($pool && count($active) < $this->maxParallelRequests) {
+				$orig = array_key_first($pool);
+				list($method, $options, $cookies) = $pool[$orig];
+				unset($pool[$orig]);
+				$handle = self::handle($options, $cookies);
+				// One that cannot be added has no response, which is a failed fetch.
+				if (curl_multi_add_handle($multi, $handle) === CURLM_OK) $active[spl_object_id($handle)] = array($orig, $method, $cookies);
+			}
+			if (curl_multi_exec($multi, $running) !== CURLM_OK) break;
+			$done = curl_multi_info_read($multi);
+			if ($done === false) { // none has finished: wait for the network
+				if (curl_multi_select($multi) === -1) usleep(1000);
+				continue;
+			}
+			$handle = $done['handle'];
+			list($orig, $method, $cookies) = $active[spl_object_id($handle)];
+			unset($active[spl_object_id($handle)]);
+			$this->handleCurlResponse(curl_multi_getcontent($handle), curl_getinfo($handle) + array('curl_errno' => $done['result']), $orig, $method);
+			if ($cookies !== null) $this->cookies[$orig] = curl_getinfo($handle, CURLINFO_COOKIELIST);
+			curl_multi_remove_handle($multi, $handle);
+		}
+	}
+
+	/**
+	 * @param array<int, mixed> $options
+	 * @param ?list<string> $cookies
+	 */
+	private static function handle(array $options, ?array $cookies): CurlHandle {
+		$handle = curl_init();
+		curl_setopt_array($handle, $options);
+		if ($cookies !== null) curl_setopt($handle, CURLOPT_COOKIEFILE, ''); // no file: turns on libcurl's cookies
+		foreach ($cookies ?? array() as $cookie) curl_setopt($handle, CURLOPT_COOKIELIST, $cookie);
+		return $handle;
+	}
+
+	public function handleCurlResponse(string|false|null $response, array $info, string $orig, string $method): void {
 		$maxBytes = $this->maxResponseBytes;
 		$headerSize = (int)($info['header_size'] ?? 0);
 		$bodyLen = is_string($response) ? max(0, strlen($response) - $headerSize) : 0;
 		if (!empty($info['curl_errno']) || $response === false || ($info['size_download'] ?? 0) > $maxBytes || $bodyLen > $maxBytes) {
 			// Transfer failed or was aborted by the size/time cap: treat as a failed fetch, not a valid page.
-			$this->debug('Transfer failed or exceeded '.$maxBytes.' bytes, aborted: '.$request->url_original);
+			$this->debug('Transfer failed or exceeded '.$maxBytes.' bytes, aborted: '.$orig);
 			$this->requests[$orig]['headers'] = '';
 			$this->requests[$orig]['body'] = null;
-			$this->requests[$orig]['method'] = $request->method;
+			$this->requests[$orig]['method'] = $method;
 			$this->requests[$orig]['effective_url'] = $info['url'] ?? $orig;
 			$this->requests[$orig]['status_code'] = 0;
 			return;
 		}
 		// Keep only the final response's header block: curl also returns a proxy's CONNECT response and any
-		// 1xx interim responses, which header parsers, CookieJar and SimplePie must not see.
+		// 1xx interim responses, which header parsers must not see.
 		$headerBlocks = preg_split('/\r?\n\r?\n(?=HTTP\/)/i', substr($response, 0, $headerSize));
 		$this->requests[$orig]['headers'] = end($headerBlocks);
 		$this->requests[$orig]['body'] = substr($response, $headerSize);
-		$this->requests[$orig]['method'] = $request->method;
+		$this->requests[$orig]['method'] = $method;
 		$this->requests[$orig]['effective_url'] = $info['url'];
 		$this->requests[$orig]['status_code'] = (int)$info['http_code'];
 		if (preg_match('/^Location:(.*?)$/mi', $this->requests[$orig]['headers'], $match)) {
@@ -602,30 +637,4 @@ class HumbleHttpAgent
 		}
 		return false;
 	}
-
-	protected function getCookies($orig, $req_url) {
-		if (!isset($this->cookieJar[$orig])) return null;
-		$jar = $this->cookieJar[$orig];
-		if (!isset($jar)) {
-			return null;
-		}
-		return $jar->getMatchingCookies($req_url);
-	}
-
-	protected function storeCookies($orig, $url) {
-		$headers = $this->requests[$orig]['headers'];
-		$cookies = CookieJar::extractCookies($headers);
-		if (empty($cookies)) {
-			return;
-		}
-		if (!isset($this->cookieJar[$orig])) {
-			$this->cookieJar[$orig] = new CookieJar();
-		}
-		$this->cookieJar[$orig]->storeCookies($url, $cookies);
-	}
-
-	protected function deleteCookies() {
-		$this->cookieJar = array();
-	}
-
 }

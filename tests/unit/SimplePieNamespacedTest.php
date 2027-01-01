@@ -13,7 +13,6 @@ final class SimplePieNamespacedTest extends TestCase
     {
         require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
         require_once FTR_APP_DIR . '/libraries/humble-http-agent/HumbleHttpAgent.php';
-        require_once FTR_APP_DIR . '/libraries/humble-http-agent/SimplePie_HumbleHttpAgent.php';
         require_once FTR_APP_DIR . '/libraries/DisableSimplePieSanitize.php';
     }
 
@@ -26,7 +25,6 @@ final class SimplePieNamespacedTest extends TestCase
 
     public function testAppClassesExtendTheNamespacedOnes(): void
     {
-        $this->assertTrue(is_subclass_of('SimplePie_HumbleHttpAgent', \SimplePie\File::class));
         $this->assertTrue(is_subclass_of('DisableSimplePieSanitize', \SimplePie\Sanitize::class));
     }
 

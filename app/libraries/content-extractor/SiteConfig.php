@@ -58,14 +58,6 @@ class SiteConfig
 	public $prune = null;
 	protected $default_prune = true; // used if undeclared
 	
-	// Test URL - if present, can be used to test the config above
-	public $test_url = array();
-
-	// Test URL contains - one or more snippets of text from the article body.
-	// Used to determine if the extraction rules for the site are still valid (ie. still extracting relevant content)
-	// Keys should be one or more of the test URLs supplied, and value an array of strings to look for.
-	public $test_contains = array();
-
 	// If page contains - XPath expression. Used to determine if the preceding rule gets evaluated or not.
 	// Currently only works with single_page_link.
 	public $if_page_contains = array();	
@@ -200,7 +192,7 @@ class SiteConfig
 	}
 
 	public function append(SiteConfig $newconfig) {
-		// check for commands where we accept multiple statements (no test_url)
+		// check for commands where we accept multiple statements
 		foreach (array('title', 'body', 'author', 'date', 'strip', 'strip_id_or_class', 'strip_image_src', 'single_page_link', 'single_page_link_in_feed', 'next_page_link', 'native_ad_clue') as $var) {
 			// append array elements for this config variable from $newconfig to this config
 			//$this->$var = $this->$var + $newconfig->$var;
@@ -228,20 +220,6 @@ class SiteConfig
 			// append array elements for this config variable from $newconfig to this config
 			//$this->$var = $this->$var + $newconfig->$var;
 			$this->$var = array_merge($this->$var, $newconfig->$var);
-		}
-	}
-
-	// Add test_contains to last test_url
-	public function add_test_contains($test_contains) {
-		if (!empty($this->test_url)) {
-			$test_contains = (string) $test_contains;
-			$key = end($this->test_url);
-			reset($this->test_url);
-			if (isset($this->test_contains[$key])) {
-				$this->test_contains[$key][] = $test_contains;
-			} else {
-				$this->test_contains[$key] = array($test_contains);
-			}
 		}
 	}
 
@@ -400,7 +378,7 @@ class SiteConfig
 			if ($command == 'strip_attr') $command = 'strip';
 
 			// check for commands where we accept multiple statements
-			if (in_array($command, array('title', 'body', 'author', 'date', 'strip', 'strip_id_or_class', 'strip_image_src', 'single_page_link', 'single_page_link_in_feed', 'next_page_link', 'native_ad_clue', 'http_header', 'test_url', 'find_string', 'replace_string'))) {
+			if (in_array($command, array('title', 'body', 'author', 'date', 'strip', 'strip_id_or_class', 'strip_image_src', 'single_page_link', 'single_page_link_in_feed', 'next_page_link', 'native_ad_clue', 'http_header', 'find_string', 'replace_string'))) {
 				array_push($config->$command, $val);
 			// check for single statement commands that evaluate to true or false
 			} elseif (in_array($command, array('prune', 'autodetect_on_failure', 'insert_detected_image', 'skip_json_ld'))) {
@@ -408,9 +386,6 @@ class SiteConfig
 			// check for single statement commands stored as strings
 			} elseif (in_array($command, array('parser'))) {
 				$config->$command = $val;
-			// special treatment for test_contains
-			} elseif (in_array($command, array('test_contains'))) {
-				$config->add_test_contains($val);
 			// special treatment for if_page_contains
 			} elseif (in_array($command, array('if_page_contains'))) {
 				$config->add_if_page_contains_condition($val);
