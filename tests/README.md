@@ -34,7 +34,7 @@ With Podman, build once, in Docker's format: `podman build --format docker --bui
 - **Diagnostics are failures.** The integration harness runs the endpoint with `error_reporting=E_ALL` and fails any test that logs a PHP warning, notice, deprecation or fatal error, and `phpunit.xml.dist` fails on deprecations. The shipped `php.ini` hides deprecations in production, so this is where they show up.
 - The harness empties the staged app's `cache/` before every test (the shipped config caches results), so tests do not see each other's output.
 
-Set `FTR_FIXTURE_PORT` to use a different port.
+Set `FTR_FIXTURE_PORT` to use a different port, as CI does.
 
 ## Static analysis
 

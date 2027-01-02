@@ -26,6 +26,8 @@ declare(strict_types=1);
 final class HtmlSanitizer
 {
 	private const HTML_NS = 'http://www.w3.org/1999/xhtml';
+	/** As in Chrome and Safari. */
+	private const MAX_DEPTH = 512;
 
 	/** Elements kept by the XSS filter. */
 	private const ELEMENTS = array(
@@ -76,7 +78,44 @@ final class HtmlSanitizer
 	public static function parse(string $html): Dom\HTMLDocument
 	{
 		// The encoding is given, so that a <meta charset> in a page already converted to UTF-8 is ignored.
-		return Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR | Dom\HTML_NO_DEFAULT_NS, 'UTF-8');
+		$doc = Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR | Dom\HTML_NO_DEFAULT_NS, 'UTF-8');
+		self::limitDepth($doc);
+		return $doc;
+	}
+
+	/**
+	 * Puts elements nested more deeply than MAX_DEPTH next to the one they are in, as browsers do. PHP copies and
+	 * removes nodes recursively, which overflows its stack at some ten thousand levels and ends the process.
+	 */
+	private static function limitDepth(Dom\HTMLDocument $doc): void
+	{
+		$element = $doc->documentElement;
+		$depth = 1;
+		while ($element !== null) {
+			if ($depth === self::MAX_DEPTH) {
+				self::moveElementsOut($element);
+			}
+			if ($element->firstElementChild !== null) {
+				$element = $element->firstElementChild;
+				$depth++;
+				continue;
+			}
+			while ($element !== null && $element->nextElementSibling === null) {
+				$element = $element->parentElement;
+				$depth--;
+			}
+			$element = $element?->nextElementSibling;
+		}
+	}
+
+	/** Moves the first element in $element, and all that follows it there, to after $element: the text stays in order. */
+	private static function moveElementsOut(Dom\Element $element): void
+	{
+		$after = $element->nextSibling;
+		for ($node = $element->firstElementChild; $node !== null; $node = $next) {
+			$next = $node->nextSibling;
+			$element->parentNode?->insertBefore($node, $after);
+		}
 	}
 
 	/** The <body> of a document from parse(), or its root element if it has none. */
@@ -121,12 +160,19 @@ final class HtmlSanitizer
 
 	/**
 	 * $text without HTML tags, for titles and other plain text that a reader may show as HTML. strip_tags() also
-	 * drops everything after a < that is no tag. This keeps such a < ("I <3 PHP"), and puts a space after it
-	 * where it, or what is left once control characters are removed, could be read as a tag ("if x <y").
+	 * drops everything after a < that is no tag. This keeps such a < ("I <3 PHP"): see breakTags().
 	 */
 	public static function stripTags(string $text): string
 	{
-		$text = (string)preg_replace('~<[a-z/!?](?:"[^"]*"|\'[^\']*\'|[^"\'<>])*+>~i', '', $text);
+		return self::breakTags((string)preg_replace('~<[a-z/!?](?:"[^"]*"|\'[^\']*\'|[^"\'<>])*+>~i', '', $text));
+	}
+
+	/**
+	 * $text with a space after each < where it, or what is left once control characters are removed, could be read
+	 * as a tag ("if x <y", "the <div> element"), for plain text that a reader may show as HTML.
+	 */
+	public static function breakTags(string $text): string
+	{
 		return (string)preg_replace('/<(?![ \t\r\n0-9<=])/', '< ', $text);
 	}
 

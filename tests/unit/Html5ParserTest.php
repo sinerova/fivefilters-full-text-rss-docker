@@ -86,4 +86,24 @@ x</pre><script>if (a < b && c) {}</script><textarea>&lt;/textarea&gt;</textarea>
         $this->assertStringContainsString('deep', self::roundTrip($html));
         $this->assertStringContainsString('deep', HtmlSanitizer::clean($html));
     }
+
+    /** PHP copies and removes nodes recursively, which ends the process if they are nested too deeply. */
+    public function testDepthIsLimitedAndTheTextStaysInOrder(): void
+    {
+        $levels = range(1, 40000);
+        $html = '<body>' . implode('', array_map(static fn(int $i) => "<span>$i ", $levels)) . implode('', array_map(static fn(int $i) => "</span>-$i ", $levels));
+        $doc = HtmlSanitizer::parse($html);
+        $body = HtmlSanitizer::body($doc);
+        $this->assertSame(implode('', array_map(static fn(int $i) => "$i ", $levels)) . implode('', array_map(static fn(int $i) => "-$i ", $levels)), $body->textContent);
+        $this->assertSame(40000, $body->getElementsByTagName('span')->length);
+        $this->assertSame([512, 0], [(int)new Dom\XPath($doc)->evaluate('count((//span)[last()]/ancestor-or-self::*)'), (int)new Dom\XPath($doc)->evaluate('count(//span[count(ancestor::*) > 511])')]);
+        $this->assertSame($body->textContent, $body->cloneNode(true)->textContent);
+        $body->remove();
+    }
+
+    public function testDepthOfOrdinaryPagesStaysAsItIs(): void
+    {
+        $html = '<html><head></head><body>' . str_repeat('<div>', 510) . 'deep' . str_repeat('</div>', 510) . '</body></html>';
+        $this->assertSame($html, HtmlSanitizer::toHtml(HtmlSanitizer::parse($html), false, true));
+    }
 }

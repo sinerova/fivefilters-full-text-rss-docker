@@ -221,7 +221,7 @@ final class CompatibilityTest extends TestCase
     /** SimplePie writes the colons in the address of an item as %3A, but this one is from the request. */
     public function testAddressOfThePageIsTheOneThatWasAskedFor(): void
     {
-        $this->assertStringContainsString('<link>http://127.0.0.1:8082/echo-accept-encoding.html?a%3Ab&amp;amp;c</link>', self::render(self::fixtureUrl('/echo-accept-encoding.html?a%3Ab&amp;c')));
+        $this->assertStringContainsString('<link>' . self::fixtureUrl('/echo-accept-encoding.html?a%3Ab&amp;amp;c') . '</link>', self::render(self::fixtureUrl('/echo-accept-encoding.html?a%3Ab&amp;c')));
     }
 
     /** 0 and 1 mean none and a random one in a request, and numbers of proxies in the settings. */
@@ -280,6 +280,19 @@ final class CompatibilityTest extends TestCase
         $this->assertSame(1, substr_count($item, '<link>'), "the channel's only");
     }
 
+    /** A link to something else, such as a related page, does not say how the address of the item is resolved. */
+    public function testOnlyTheLinkToTheItemItselfIsResolved(): void
+    {
+        $base = self::fixtureUrl('/');
+        $feed = static fn(string $xml) => self::render(self::fixtureUrl('/given-feed.xml?xml=' . rawurlencode($xml)));
+        foreach (['http://www.w3.org/2005/Atom', 'http://purl.org/atom/ns#'] as $atom) {
+            $rss = $feed("<rss version=\"2.0\" xmlns:a=\"$atom\"><channel><title>T</title><item><title>E</title><guid>article.html</guid><a:link rel=\"related\" href=\"article.html\"/></item></channel></rss>");
+            $this->assertStringNotContainsString('article.html</link>', $rss, 'a guid is not an address');
+        }
+        $entry = $feed("<feed xmlns=\"http://www.w3.org/2005/Atom\"><title>T</title><id>f</id><entry><title>E</title><id>e</id><link rel=\"related\" href=\"article.html\" xml:base=\"{$base}other/\"/><link href=\"article.html\" xml:base=\"$base\"/></entry></feed>");
+        $this->assertStringContainsString("<link>{$base}article.html</link>", $entry);
+    }
+
     /** %3A in a path is read as a colon, which some sites need, but a query stays as it is. */
     public function testAddressInTheQueryOfAnItemStaysEncoded(): void
     {
@@ -331,6 +344,29 @@ final class CompatibilityTest extends TestCase
         $feed = self::render(self::givenFeed('<item><title>E</title><link>' . self::fixtureUrl('/gone') . '</link><description>&lt;p&gt;Cats &amp;amp; Dogs&lt;/p&gt;</description></item>'), ['content' => 'text', 'summary' => '1']);
         $this->assertStringContainsString('Cats &amp; Dogs</description>', $feed);
         $this->assertStringContainsString('Cats &amp;amp; Dogs</content:encoded>', $feed);
+    }
+
+    /** Tags in the text of an article, such as one about HTML, are text. A reader must not take them for tags. */
+    public function testExcerptKeepsTagsThatAreText(): void
+    {
+        $page = ['inputhtml' => '<article itemprop="articleBody"><p>The &lt;div&gt; element, and &lt;img src=x onerror=alert(1)&gt; too.</p><p>More.</p></article>'];
+        foreach ([[], ['content' => 'text']] as $form) {
+            $this->assertStringStartsWith('The < div> element, and < img src=x onerror=alert(1)> too.', self::extract($page + $form)['excerpt']);
+        }
+        $feed = self::givenFeed('<item><title>E</title><link>' . self::fixtureUrl('/gone') . '</link><description>&lt;p&gt;The &amp;lt;div&amp;gt; element&lt;/p&gt;</description></item>');
+        $this->assertStringContainsString('The &lt; div&gt; element</description>', self::render($feed, ['content' => 'text', 'summary' => '1']));
+    }
+
+    /** About 38,000 levels ended the process, in PHP's own code. */
+    public function testPageWithElementsNestedVeryDeeply(): void
+    {
+        foreach (['span', 'q'] as $tag) {
+            $deep = str_repeat("<$tag>", 60000) . 'Deep down.' . str_repeat("</$tag>", 60000);
+            $page = ['inputhtml' => "<html><body><div>" . str_repeat('<p>A paragraph, with commas, and enough words for an article.</p>', 6) . "$deep</div></body></html>"];
+            foreach ([[], ['content' => 'text'], ['links' => 'footnotes', 'images' => '0']] as $form) {
+                $this->assertStringContainsString('Deep down.', self::extract($page + $form)['content']);
+            }
+        }
     }
 
     public function testHostWithADotAtTheEndIsPinnedAndHasItsRules(): void

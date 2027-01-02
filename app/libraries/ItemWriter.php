@@ -79,7 +79,7 @@ final readonly class ItemWriter
             default => implode('', array_map($this->html(...), $parts)),
         };
         if ($this->request->summary) {
-            $item->setDescription(self::excerpt(is_string($content) ? $html : $content->start()));
+            $item->setDescription($this->excerpt($content, $html));
         }
         if (!$form instanceof NoContent) {
             $item->setElement($this->request->summary ? 'content:encoded' : 'description', $form instanceof TextContent ? $this->forReaders($html) : $html);
@@ -114,9 +114,14 @@ final readonly class ItemWriter
     }
 
     /** The first 55 words. */
-    private static function excerpt(string $html): string
+    private function excerpt(ArticleContent|string $content, string $html): string
     {
-        $words = (array)preg_split("/[\n\r\t ]+/", HtmlSanitizer::stripTags($html), 56, PREG_SPLIT_NO_EMPTY);
+        $text = match (true) {
+            $content instanceof ArticleContent => HtmlSanitizer::breakTags($content->start()),
+            $this->request->content instanceof TextContent => HtmlSanitizer::breakTags($html),
+            default => HtmlSanitizer::stripTags($html),
+        };
+        $words = (array)preg_split("/[\n\r\t ]+/", $text, 56, PREG_SPLIT_NO_EMPTY);
         $text = implode(' ', array_slice($words, 0, 55)) . (count($words) > 55 ? '…' : '');
         return (string)preg_replace('/^[\pZ\pC]+|[\pZ\pC]+$/u', '', $text);
     }

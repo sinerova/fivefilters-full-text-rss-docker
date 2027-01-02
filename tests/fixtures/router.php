@@ -5,6 +5,12 @@
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 
+/** Sends a feed whose items link to this server, whatever port it is on. */
+function feed(string $file): void
+{
+    echo str_replace('127.0.0.1:8082', "127.0.0.1:{$_SERVER['SERVER_PORT']}", file_get_contents(__DIR__ . "/$file"));
+}
+
 if (str_starts_with($path, '/request-line/')) {
     // For InternationalUrlFetchTest.php: the Host header and the request target, as received.
     header('Content-Type: text/html; charset=utf-8');
@@ -92,7 +98,7 @@ switch ($path) {
 
     case '/feed.xml':
         header('Content-Type: application/rss+xml; charset=utf-8');
-        readfile(__DIR__ . '/feed.xml');
+        feed('feed.xml');
         return true;
 
     case '/nasty.html':
@@ -102,7 +108,7 @@ switch ($path) {
 
     case '/nasty-feed.xml':
         header('Content-Type: application/rss+xml; charset=utf-8');
-        readfile(__DIR__ . '/nasty-feed.xml');
+        feed('nasty-feed.xml');
         return true;
 
     case '/browser-only.html':
@@ -203,7 +209,7 @@ switch ($path) {
 
     case '/identifier-feed.xml':
         header('Content-Type: application/rss+xml; charset=utf-8');
-        readfile(__DIR__ . '/identifier-feed.xml');
+        feed('identifier-feed.xml');
         return true;
 
     case '/big.bin':
