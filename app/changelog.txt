@@ -9,7 +9,7 @@ dated by release; the version string in the code stays 3.8. The entries from
 "3.8.2 (unreleased)" down are FiveFilters' own changelog. Since 2026-12-21 releases are named
 after the year, the month and the number of the release in that month.
 
-2027.1.2 (2027-01-01)
+2027.1.2 (2027-01-02)
  - Extraction: a page with tens of thousands of elements inside each other no longer ends its request with an error, or takes minutes. Elements are nested at most 512 levels deep, as in browsers, and deeper ones are put next to each other
  - extract.php: word_count is no longer too low. The last word of a paragraph and the first one of the next were counted as one, and so were words with a non-breaking space between them. Such a space alone is no longer a word
  - Excerpts: tags that are part of the text, as in an article about HTML, are no longer left out. There is a space after their <, so that no reader takes them for tags
