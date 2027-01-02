@@ -21,6 +21,8 @@ final class FeedWriter
         'twitter_image' => 'twitter_image', 'twitter_title' => 'twitter_title', 'twitter_description' => 'twitter_description',
         'content' => 'description',
     ];
+    /** Elements that can be a part of a word, as in H<sub>2</sub>O. */
+    private const string INLINE = 'a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr';
 
     /** @var list<FeedItem> */
     private array $items = [];
@@ -137,8 +139,9 @@ final class FeedWriter
      * The JSON of extract.php: fields of the first item only.
      *
      * @param bool $hasExcerpt the item's description is an excerpt, and the content, if any, is in content:encoded
+     * @param bool $isText the content is plain text, not HTML
      */
-    public function articleDocument(bool $hasExcerpt): string
+    public function articleDocument(bool $hasExcerpt, bool $isText): string
     {
         $item = isset($this->items[0]) ? $this->items[0]->buildJson() : [];
         $simple = array_map(static fn(?string $element) => $item[$element ?? ''] ?? null, self::SIMPLE_JSON);
@@ -149,13 +152,25 @@ final class FeedWriter
             $simple['content'] = $item['content_encoded'] ?? null;
         }
         if (is_string($simple['content'])) {
-            $simple['word_count'] = count((array)preg_split('!\s+!', strip_tags($simple['content']), -1, PREG_SPLIT_NO_EMPTY));
+            $simple['word_count'] = self::words($isText ? $simple['content'] : self::textOf($simple['content']));
         }
         $date = $item['pubDate'] ?? null;
         if (is_string($date)) {
             $simple['date'] = gmdate(DATE_ATOM, (int)strtotime($date));
         }
         return self::json($simple);
+    }
+
+    /** The text of HTML, with a space where anything but an INLINE element starts or ends: <p>One</p><p>two</p> */
+    private static function textOf(string $html): string
+    {
+        $html = (string)preg_replace('~<(?!/?(?:' . self::INLINE . ')[\s/>])~i', ' <', $html);
+        return html_entity_decode(HtmlSanitizer::stripTags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    }
+
+    private static function words(string $text): int
+    {
+        return count((array)preg_split('/[\s\pZ]+/u', mb_scrub($text, 'UTF-8'), -1, PREG_SPLIT_NO_EMPTY));
     }
 
     /** @param array<string, mixed> $document */

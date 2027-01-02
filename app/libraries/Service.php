@@ -98,7 +98,7 @@ final readonly class Service
         $channel = $this->channel($http);
         $feed = $builder->build($channel, $self->absolute());
         $result = match (true) {
-            $this->request->isArticle => $feed->articleDocument($this->request->summary),
+            $this->request->isArticle => $feed->articleDocument($this->request->summary, $this->request->content instanceof TextContent),
             $this->request->json => $feed->jsonDocument(),
             default => $feed->rssDocument(),
         };

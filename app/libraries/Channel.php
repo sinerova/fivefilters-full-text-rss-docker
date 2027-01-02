@@ -80,10 +80,10 @@ final readonly class Channel
         );
     }
 
-    /** Of the <link> in an item: Atom 1.0 and 0.3, RSS 2.0, 1.0 and 0.90. */
+    /** Of the <link> in an item, in SimplePie's order: Atom 1.0 and 0.3, RSS 1.0, 0.90 and 2.0. */
     private const array LINK_NAMESPACES = [
         \SimplePie\SimplePie::NAMESPACE_ATOM_10, \SimplePie\SimplePie::NAMESPACE_ATOM_03,
-        \SimplePie\SimplePie::NAMESPACE_RSS_20, \SimplePie\SimplePie::NAMESPACE_RSS_10, \SimplePie\SimplePie::NAMESPACE_RSS_090,
+        \SimplePie\SimplePie::NAMESPACE_RSS_10, \SimplePie\SimplePie::NAMESPACE_RSS_090, \SimplePie\SimplePie::NAMESPACE_RSS_20,
     ];
 
     /** The item's address. A relative link is resolved, but not a guid, which need not be an address. */
@@ -92,18 +92,22 @@ final readonly class Channel
         $address = trim((string)$item->get_permalink());
         $tags = static fn(string $namespace): array => $address === '' ? [] : $item->get_item_tags($namespace, 'link') ?? [];
         $links = array_merge(...array_map($tags, self::LINK_NAMESPACES));
-        $link = array_find($links, static fn(array $link) => in_array($address, self::addressesIn($link), true));
+        $link = array_find($links, static fn(array $link) => self::alternate($link) === $address);
         return $link === null ? $address : Urls::resolve(Urls::resolve($feedUrl, $feed->get_base($link)) ?? $feedUrl, $address) ?? $address;
     }
 
     /**
+     * The address in a link to the item itself, or '' in one to something else, such as a related page.
+     *
      * @param array<mixed> $link a <link> as SimplePie gives it
-     * @return list<string> its text and its href
      */
-    private static function addressesIn(array $link): array
+    private static function alternate(array $link): string
     {
         $attributes = is_array($link['attribs'] ?? null) ? $link['attribs'][''] ?? null : null;
-        return [self::text($link['data'] ?? null), self::text(is_array($attributes) ? $attributes['href'] ?? null : null)];
+        $attributes = is_array($attributes) ? $attributes : [];
+        $relation = self::text($attributes['rel'] ?? 'alternate');
+        $isAlternate = in_array($relation, ['alternate', \SimplePie\SimplePie::IANA_LINK_RELATIONS_REGISTRY . 'alternate'], true);
+        return $isAlternate ? self::text($attributes['href'] ?? $link['data'] ?? null) : '';
     }
 
     /** A value that SimplePie gives as it found it. */

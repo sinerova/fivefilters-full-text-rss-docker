@@ -70,7 +70,7 @@ jobs:
       # On the image's PHP, with the fixture server; a skipped test fails the run (no fixture server, no test).
       - name: PHPUnit in the image
         run: |
-          docker run --rm --user root --entrypoint php -v "$PWD:/repo" ftr:ci /repo/tests/parallel.php --fail-on-skipped
+          docker run --rm --user root --entrypoint php -e FTR_FIXTURE_PORT=18082 -v "$PWD:/repo" ftr:ci /repo/tests/parallel.php --fail-on-skipped
 
       - name: Container smoke test
         run: tests/container/smoke.sh ftr:ci

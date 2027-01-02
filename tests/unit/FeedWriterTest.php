@@ -1,5 +1,6 @@
 <?php
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -114,12 +115,37 @@ final class FeedWriterTest extends TestCase
     public function testJsonSimpleModeReturnsFirstItemFields(): void
     {
         $f = self::sample();
-        $out = $f->articleDocument(true);
+        $out = $f->articleDocument(true, false);
         $doc = json_decode($out, true);
         $this->assertSame('Item ü & one', $doc['title']);
         $this->assertSame('https://example.com/final', $doc['effective_url']);
         $this->assertSame('example.com', $doc['domain']);
         $this->assertSame('OG only', $doc['og_title']);
+    }
+
+    public static function contents(): array
+    {
+        return [
+            'paragraphs' => ['<p>One two</p><p>three</p>', false, 3],
+            'other blocks' => ['<ul><li>One</li><li>two</li></ul>three<br>four<hr>five', false, 5],
+            'elements in a word' => ['<p>H<sub>2</sub>O and <a href="/x?a>b">l<b>in</b>k</a><em>ed</em></p>', false, 3],
+            'names that start like those' => ['<p>One</p><article>two</article><section>three</section><aside>four</aside>', false, 4],
+            'escaped tags' => ['<p>The &lt;div&gt; element, 1 &lt; 2</p>', false, 6],
+            'spaces that do not break' => ['<p>10&nbsp;km</p>', false, 2],
+            'text' => ["The <div> element\n\nif x <y then", true, 7],
+            'nothing' => ['<p></p>', false, 0],
+            'bytes that are no UTF-8' => ["<p>One \xFF two</p>", false, 3],
+        ];
+    }
+
+    #[DataProvider('contents')]
+    public function testWordsOfTheContentAreCounted(string $content, bool $isText, int $words): void
+    {
+        $feed = new FeedWriter('T', 'D', 'https://example.com/', 'https://example.com/feed', 'https://ftr.example/');
+        $item = new FeedItem();
+        $item->setDescription($content);
+        $feed->addItem($item);
+        $this->assertSame($words, json_decode($feed->articleDocument(false, $isText), true)['word_count']);
     }
 
     public function testRssDeclaresNamespacesUsedByItems(): void

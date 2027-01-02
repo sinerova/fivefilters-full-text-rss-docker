@@ -9,6 +9,14 @@ dated by release; the version string in the code stays 3.8. The entries from
 "3.8.2 (unreleased)" down are FiveFilters' own changelog. Since 2026-12-21 releases are named
 after the year, the month and the number of the release in that month.
 
+2027.1.2 (2027-01-01)
+ - Extraction: a page with tens of thousands of elements inside each other no longer ends its request with an error. Elements are nested at most 512 levels deep, as in browsers, and deeper ones are put next to each other
+ - extract.php: word_count is no longer too low. The last word of a paragraph and the first one of the next were counted as one, and so were words with a non-breaking space between them
+ - Excerpts: tags that are part of the text, as in an article about HTML, are no longer left out. There is a space after their <, so that no reader takes them for tags
+ - Feeds: an address is no longer resolved by a link to something else, such as a related page, with the same text
+ - Site rules: updated to fivefilters/ftr-site-config 45a2012. The new rule for faz.net sends the user agent of Googlebot
+ - Tests: they run in parallel (tests/parallel.php), and with the fixture server on any port
+
 2027.1.1 (2027-01-01)
  - Removed: the admin area (/admin/) with its rule editor, login, sessions and CodeMirror, the admin_credentials option and FTR_ADMIN_PASSWORD (which now has no effect). Edit your site rules as files in site_config/custom (./custom with the compose file), which the service now only reads
  - Removed: JSONP (callback, allow_jsonp), site rules in the request (siteconfig, user_submitted_config), the libxml parser and the choice of a parser (parser, default_parser, allowed_parsers, allow_parser_override, "parser:" in site rules), and the special treatment of "#!" addresses and <meta name="fragment">. Requests and a custom_config.php that still have them work, and they have no effect
@@ -370,4 +378,4 @@ after the year, the month and the number of the release in that month.
  - Better support for different character-encodings
  - Auto-cleanup of cache files
  - Very basic option for load distribution (if you're planning on installing the code on multiple servers)
- - Separate config file (see config-sample.php) 
+ - Separate config file (see config-sample.php) 

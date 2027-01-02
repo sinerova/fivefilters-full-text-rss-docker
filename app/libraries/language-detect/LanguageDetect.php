@@ -21,6 +21,7 @@
  *
  * Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
  * 2026-12-08: restrict model database unserialize() with allowed_classes => false.
+ * 2027-01-01: no null as the key of a language without a code, which PHP 8.6 deprecates.
  */
 
 require_once 'LanguageDetect/Exception.php';
@@ -1656,7 +1657,7 @@ class Text_LanguageDetect
         $newlang = array();
         foreach ($lang as $key => $val) {
             if ($convertKey) {
-                $newkey = Text_LanguageDetect_ISO639::$method($key);
+                $newkey = (string)Text_LanguageDetect_ISO639::$method($key);
                 $newlang[$newkey] = $val;
             } else {
                 $newlang[$key] = Text_LanguageDetect_ISO639::$method($val);
