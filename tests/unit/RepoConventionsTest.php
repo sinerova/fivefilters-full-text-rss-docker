@@ -2,6 +2,8 @@
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use PhpParser\Node\Stmt;
+use SebastianBergmann\Complexity\Calculator;
 
 /**
  * Repository conventions that used to be prose in AGENTS.md. Each rule is a pure function of file contents,
@@ -43,14 +45,13 @@ final class RepoConventionsTest extends TestCase
 
     /**
      * Existing call sites that open connections without going through SafeHttpUrl's own code. They are the
-     * transports SafeHttpUrl pins (RollingCurl, HumbleHttpAgent) and vendored library code the application
+     * transport SafeHttpUrl pins (HttpClient) and vendored library code the application
      * does not reach. A new entry here needs the same review as a new transport.
      */
     private const NETWORK_ALLOWLIST = [
-        'libraries/humble-http-agent/RollingCurl.php' => ['curl_init', 'curl_multi_init', 'curl_exec', 'curl_multi_exec'],
-        // Not reachable: makefulltextfeed.php registers SimplePie_HumbleHttpAgent in place of \SimplePie\File.
+        // Not reachable: Channel gives SimplePie the text of the feed (FeedOutputTest::testFeedParserNeverFetches).
         'libraries/simplepie/src/File.php' => ['curl_init', 'curl_exec', 'fsockopen', 'file_get_contents'],
-        'libraries/humble-http-agent/HumbleHttpAgent.php' => ['curl_multi_init'],
+        'libraries/HttpClient.php' => ['curl_init', 'curl_multi_init', 'curl_multi_exec'],
         'libraries/SafeHttpUrl.php' => ['curl_init', 'curl_exec', 'stream_context_create', 'fsockopen', 'stream_socket_client', 'get_headers'],
     ];
 
@@ -112,47 +113,13 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame(['curl_init', 'file_get_contents', 'fopen'], self::networkCalls($php));
     }
 
-    // ---------------------------------------------------------------- 2. option defaults
-
-    /** @return string[] options that $config sets and $other does not, except those in $except */
-    public static function missingOptions(string $config, string $other, array $except = []): array
-    {
-        $names = static function (string $php): array {
-            preg_match_all('~^\s*\$options->(\w+)\s*(?:\[[^\]]*\]\s*)?=~m', $php, $m);
-            return array_unique($m[1]);
-        };
-        return array_values(array_diff($names($config), $names($other), $except));
-    }
-
-    public function testEveryShippedOptionHasADefaultInAppConfig(): void
-    {
-        $missing = self::missingOptions(self::read('docker/custom_config.php'), self::read('app/config.php'));
-        $this->assertSame([], $missing, 'A new option needs its default in app/config.php as well as the shipped value in docker/custom_config.php (an older custom_config.php must keep working).');
-    }
-
-    /** Options that app/config.php defines and docker/custom_config.php deliberately leaves at the default. */
-    private const NOT_SHIPPED = ['blocked_message', 'favour_effective_url'];
-
-    public function testEveryOptionInAppConfigHasAShippedValue(): void
-    {
-        $missing = self::missingOptions(self::read('app/config.php'), self::read('docker/custom_config.php'), self::NOT_SHIPPED);
-        $this->assertSame([], $missing, 'A new option needs its shipped value in docker/custom_config.php (the image copies it over config.php), or an entry in NOT_SHIPPED here if the default is the shipped value.');
-    }
-
-    public function testOptionLintReportsSeededViolations(): void
-    {
-        $config = "\$options->a = 1;\n\$options->brand_new = 2;\n\$options->left_at_default = 3;\n";
-        $this->assertSame(['brand_new'], self::missingOptions($config, "\$options->a = 1;\n", ['left_at_default']));
-    }
-
-    // ---------------------------------------------------------------- 3. files that must not be served
+    // ---------------------------------------------------------------- 2. files that must not be served
 
     /** Files meant to be fetched over HTTP. No other file under app/ may be reachable through docker/nginx.conf. */
     private const SERVED = [
         'index.php', 'makefulltextfeed.php', 'extract.php', 'robots.txt', 'license.txt', 'LICENSE-Apache-2.0.txt',
-        'admin/index.php', 'admin/login.php', 'admin/edit-pattern.php',
     ];
-    private const SERVED_PREFIXES = ['css/', 'js/', 'images/', 'admin/codemirror/'];
+    private const SERVED_PREFIXES = ['css/'];
 
     /**
      * The conf's locations: "location = /path { ... }" by path, with the body, and the "location ^~ /prefix/ { }"
@@ -227,7 +194,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame([], self::nginxServingViolations(self::files(FTR_APP_DIR), $conf), 'A file in app/ that must be served needs a location in docker/nginx.conf and an entry in SERVED here; any other file must match no location (and gets a check in tests/container/smoke.sh).');
         // No PATH_INFO: an internal script with a suffix (/config.php/x) or a served one (/index.php/x) matches no location.
         $locations = self::nginxLocations($conf);
-        foreach (['/config.php/x', '/cleancache.php/x', '/custom_config.php/x', '/admin/require_login.php/x', '/admin/session_csrf.php/x', '/admin/template.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
+        foreach (['/config.php/x', '/custom_config.php/x', '/index.php/x', '/makefulltextfeed.php/x'] as $pathInfo) {
             $this->assertFalse(self::reachable($pathInfo, $locations), "PATH_INFO variant must reach no location in docker/nginx.conf: $pathInfo");
         }
     }
@@ -235,14 +202,14 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
     public function testServedFileLintReportsSeededViolations(): void
     {
         $conf = "location / { return 404; }\nlocation = /index.php { fastcgi_pass php; }\nlocation = /config.php {\n}\n"
-            . "location ^~ /libraries/ { }\nlocation ^~ /css/ { }\nlocation ^~ /admin/ {\n    location = /admin/login.php { fastcgi_pass php; }\n    return 404;\n}\n";
+            . "location ^~ /libraries/ { }\nlocation ^~ /css/ { }\nlocation ^~ /nested/ {\n    location = /nested/extract.php { fastcgi_pass php; }\n    return 404;\n}\n";
         $this->assertSame([
             'reachable but not meant to be served: config.php',
             'PHP source would be served: config.php',
             'served but unreachable: extract.php',
             'reachable but not meant to be served: libraries/x.php',
             'PHP source would be served: libraries/x.php',
-        ], self::nginxServingViolations(['admin/login.php', 'admin/template.php', 'config.php', 'css/a.css', 'extract.php', 'helper.php', 'index.php', 'libraries/x.php'], $conf));
+        ], self::nginxServingViolations(['nested/helper.php', 'config.php', 'css/a.css', 'extract.php', 'helper.php', 'index.php', 'libraries/x.php'], $conf));
         $this->assertSame([
             'no default "location / { return 404; }"',
             'regex location: ~ \.php$',
@@ -250,7 +217,14 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         ], self::nginxServingViolations([], "location ~ \\.php$ {\n    fastcgi_split_path_info ^(.+\\.php)(/.*)$;\n}\n"));
     }
 
-    // ---------------------------------------------------------------- 4. vendored libraries are documented
+    public function testWebUiHasAContentSecurityPolicyAndNoScripts(): void
+    {
+        $html = self::read('app/index.php');
+        $this->assertStringContainsString("Content-Security-Policy: default-src 'none'; style-src 'self';", $html);
+        $this->assertDoesNotMatchRegularExpression('/<script|<style|\sstyle=|\son\w+=/i', $html);
+    }
+
+    // ---------------------------------------------------------------- 3. vendored libraries are documented
 
     /** @return string[] entries of app/libraries (file names without .php) that the doc does not mention */
     public static function undocumentedLibraries(array $entries, string $doc): array
@@ -276,7 +250,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame(['newlib', 'Other.php'], self::undocumentedLibraries(['simplepie', 'newlib', 'Other.php'], 'simplepie 1.9'));
     }
 
-    // ---------------------------------------------------------------- 5. what goes into the image
+    // ---------------------------------------------------------------- 4. what goes into the image
 
     private const IMAGE_INPUTS = ['app', 'docker', 'Dockerfile', '.dockerignore'];
 
@@ -298,7 +272,7 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
         $this->assertSame(['NOTES.md'], self::unlistedTopLevel(['app', 'NOTES.md', 'docs'], "docs\n.git\n"));
     }
 
-    // ---------------------------------------------------------------- 6. Dockerfile layer caching
+    // ---------------------------------------------------------------- 5. Dockerfile layer caching
 
     /**
      * The slow stages must not read repository files (one edit would rebuild them), by COPY, ADD or a bind
@@ -394,6 +368,112 @@ $ch = curl_init($u); $body = file_get_contents($feed_url); fopen("http://a.examp
             'stage php-build mounts the build context: --mount=type=bind,source=docker,target=/d make',
             'stage runtime-os mounts the build context:      --mount=target=/x,source=app make',
         ], self::dockerfileCachingViolations($df));
+    }
+
+    // ---------------------------------------------------------------- 6. new code stays simple and typed
+
+    /** The most decisions (if, loop, case, catch, ?:, &&, ||, ...) plus one that a function, or a script outside its functions, may have. */
+    private const MAX_COMPLEXITY = 10;
+
+    /** Older code over the limit, with its complexity now. Lower a number when the code gets simpler; never add or raise one. */
+    private const COMPLEX = [
+        'libraries/FileCache.php FileCache::sweep' => 17,
+        'libraries/HtmlSanitizer.php HtmlSanitizer::safeCopy' => 14,
+        'libraries/HtmlSanitizer.php HtmlSanitizer::toHtml' => 11,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::isPublicIp' => 20,
+        'libraries/SafeHttpUrl.php SafeHttpUrl::resolve' => 24,
+    ];
+
+    /** @return string[] the application's own PHP files, relative to app/ */
+    private static function ownPhpFiles(): array
+    {
+        return array_values(array_filter(self::files(FTR_APP_DIR), static fn($f) => str_ends_with($f, '.php')
+            && !preg_match('~^libraries/(simplepie|language-detect)/|^cache/|^site_config/~', $f)));
+    }
+
+    /** @return Stmt[] */
+    private static function statements(string $php): array
+    {
+        return (new PhpParser\ParserFactory())->createForHostVersion()->parse($php) ?? [];
+    }
+
+    /** @return array<string, int> complexity of each function in $php over the limit, and of "(script)", the code outside them */
+    public static function complexFunctions(string $php): array
+    {
+        $script = [];
+        $declarations = [];
+        foreach (self::statements($php) as $statement) {
+            foreach ($statement instanceof Stmt\Namespace_ ? $statement->stmts : [$statement] as $inner) {
+                if ($inner instanceof Stmt\ClassLike || $inner instanceof Stmt\Function_) {
+                    $declarations[] = $inner;
+                } else {
+                    $script[] = $inner;
+                }
+            }
+        }
+        $declarations[] = new Stmt\Function_('(script)', ['stmts' => $script]);
+        $complex = [];
+        foreach ((new Calculator())->calculateForAbstractSyntaxTree($declarations) as $function) {
+            if ($function->cyclomaticComplexity() > self::MAX_COMPLEXITY) {
+                $complex[$function->name()] = $function->cyclomaticComplexity();
+            }
+        }
+        return $complex;
+    }
+
+    public function testFunctionsStaySimple(): void
+    {
+        $complex = [];
+        foreach (self::ownPhpFiles() as $file) {
+            foreach (self::complexFunctions(self::read('app/' . $file)) as $name => $complexity) {
+                $complex["$file $name"] = $complexity;
+            }
+        }
+        ksort($complex);
+        $this->assertSame(self::COMPLEX, $complex, 'Split a function over the limit, or return early. If you made older code simpler, lower its number in COMPLEX.');
+    }
+
+    public function testNoFileShowsErrorsOrLiftsTheTimeLimit(): void
+    {
+        foreach (self::ownPhpFiles() as $file) {
+            $this->assertDoesNotMatchRegularExpression('~ini_set\s*\(\s*[\'"]display_errors[\'"]\s*,\s*[\'"]?(1|on|true)|set_time_limit\s*\(~i', self::read('app/' . $file), $file);
+        }
+    }
+
+    public function testComplexityLintReportsSeededViolations(): void
+    {
+        $ifs = str_repeat('if ($a) { $b = 1; } ', self::MAX_COMPLEXITY);
+        $this->assertSame(
+            ['K::many' => 11, 'many' => 11, '(script)' => 11],
+            self::complexFunctions("<?php class K { function many(\$a) { $ifs } function few(\$a) { if (\$a) {} } } function many(\$a) { $ifs } $ifs")
+        );
+        $this->assertSame(['(script)' => 11], self::complexFunctions("<?php namespace N; $ifs"));
+    }
+
+    /** @return bool whether $php starts with declare(strict_types=1) */
+    public static function isStrict(string $php): bool
+    {
+        $first = self::statements($php)[0] ?? null;
+        if (!$first instanceof Stmt\Declare_) {
+            return false;
+        }
+        $value = $first->declares[0]->value;
+        return $first->declares[0]->key->toLowerString() === 'strict_types' && $value instanceof PhpParser\Node\Scalar\Int_ && $value->value === 1;
+    }
+
+    public function testFilesDeclareStrictTypes(): void
+    {
+        $loose = array_values(array_filter(self::ownPhpFiles(), static fn($f) => !self::isStrict(self::read('app/' . $f))));
+        $this->assertSame([], $loose, 'A PHP file starts with declare(strict_types=1).');
+    }
+
+    public function testStrictTypesLintReportsSeededViolations(): void
+    {
+        $this->assertTrue(self::isStrict("<?php\n// note\n/* more */\ndeclare(strict_types=1);\n"));
+        $this->assertFalse(self::isStrict("<?php\n\$x = 'declare(strict_types=1);';"));
+        $this->assertTrue(self::isStrict("<?php\ndeclare (strict_types = 1);"));
+        $this->assertFalse(self::isStrict("<?php\ndeclare(strict_types=0);"));
+        $this->assertFalse(self::isStrict("<?php\n// note\n/*\ndeclare(strict_types=1);\n*/\n"));
     }
 
     // ---------------------------------------------------------------- 7. facts that must agree

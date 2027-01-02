@@ -3,8 +3,6 @@
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
-require_once FTR_APP_DIR . '/libraries/JsonLd.php';
 
 /** HtmlSanitizer::stripTags(): tags go, other uses of < stay, and nothing left can be read as a tag. */
 final class StripTagsTest extends TestCase

@@ -9,25 +9,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class SimplePieNamespacedTest extends TestCase
 {
-    public static function setUpBeforeClass(): void
-    {
-        require_once FTR_APP_DIR . '/libraries/simplepie/autoloader.php';
-        require_once FTR_APP_DIR . '/libraries/humble-http-agent/HumbleHttpAgent.php';
-        require_once FTR_APP_DIR . '/libraries/humble-http-agent/SimplePie_HumbleHttpAgent.php';
-        require_once FTR_APP_DIR . '/libraries/DisableSimplePieSanitize.php';
-    }
-
     public function testLegacyAliasTreeIsGone(): void
     {
         $this->assertDirectoryDoesNotExist(FTR_APP_DIR . '/libraries/simplepie/library');
         $this->assertFalse(defined('SIMPLEPIE_VERSION'));
         $this->assertFalse(class_exists('SimplePie_Autoloader', false));
-    }
-
-    public function testAppClassesExtendTheNamespacedOnes(): void
-    {
-        $this->assertTrue(is_subclass_of('SimplePie_HumbleHttpAgent', \SimplePie\File::class));
-        $this->assertTrue(is_subclass_of('DisableSimplePieSanitize', \SimplePie\Sanitize::class));
     }
 
     public function testFeedParsesWithTheNamespacedApi(): void
@@ -45,14 +31,5 @@ final class SimplePieNamespacedTest extends TestCase
     {
         $base = new \SimplePie\IRI('https://example.com/a/b/');
         $this->assertSame('https://example.com/a/c.html', (string)\SimplePie\IRI::absolutize($base, '../c.html'));
-    }
-
-    public function testShippedParallelismIsWithinTheCap(): void
-    {
-        // makefulltextfeed.php clamps max_parallel_requests to 1..20.
-        $src = (string)file_get_contents(dirname(FTR_APP_DIR) . '/docker/custom_config.php');
-        $this->assertSame(1, preg_match('/^\$options->max_parallel_requests\s*=\s*(\d+);/m', $src, $m));
-        $this->assertGreaterThanOrEqual(1, (int)$m[1]);
-        $this->assertLessThanOrEqual(20, (int)$m[1]);
     }
 }

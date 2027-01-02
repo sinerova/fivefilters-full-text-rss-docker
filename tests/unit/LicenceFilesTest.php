@@ -22,11 +22,9 @@ final class LicenceFilesTest extends TestCase
     {
         return [
             'application, AGPL-3.0' => ['license.txt', 'GNU AFFERO GENERAL PUBLIC LICENSE'],
-            'Readability, Rolling Curl, Bootstrap: Apache-2.0' => ['LICENSE-Apache-2.0.txt', 'Apache License'],
+            'Readability: Apache-2.0' => ['LICENSE-Apache-2.0.txt', 'Apache License'],
             'SimplePie: BSD-3-Clause' => ['libraries/simplepie/LICENSES/BSD-3-Clause.txt', 'Redistributions of source code must retain'],
             'SimplePie src/HTTP/Response.php: MIT' => ['libraries/simplepie/LICENSES/MIT.txt', 'Permission is hereby granted'],
-            'CodeMirror: MIT' => ['admin/codemirror/LICENSE', 'Marijn Haverbeke'],
-            'FeedWriter: GPL-3.0' => ['libraries/feedwriter/upstream/COPYING', 'GNU GENERAL PUBLIC LICENSE'],
             'Text_LanguageDetect: BSD' => ['libraries/language-detect/LICENSE-BSD-3-Clause.txt', 'Redistributions of source code must retain'],
         ];
     }
@@ -43,7 +41,6 @@ final class LicenceFilesTest extends TestCase
     {
         return [
             'Readability, Apache-2.0' => ['libraries/readability/Readability.php'],
-            'Rolling Curl, Apache-2.0' => ['libraries/humble-http-agent/RollingCurl.php'],
         ];
     }
 
@@ -53,15 +50,6 @@ final class LicenceFilesTest extends TestCase
         $text = file_get_contents(FTR_APP_DIR . '/libraries/language-detect/LICENSE-BSD-3-Clause.txt');
         $this->assertStringContainsString('Copyright (c) 2005-2006 Nicholas Pisarro', $text);
         $this->assertStringContainsString('Copyright (c) 2011 Christian Weiske', $text);
-    }
-
-    /** FeedWriter is GPL-3.0: section 5(a) asks for a relevant date with the change notice. */
-    public function testFeedWriterNoticeDatesItsChanges(): void
-    {
-        $this->assertMatchesRegularExpression(
-            '/Changes made in this repository on \d{4}-\d{2}-\d{2}/',
-            file_get_contents(FTR_APP_DIR . '/libraries/feedwriter/upstream/NOTICE.md')
-        );
     }
 
     /**
@@ -115,7 +103,7 @@ final class LicenceFilesTest extends TestCase
         );
     }
 
-    /** The licence tab names a licence for every bundled component the UI or admin pages load. */
+    /** The licence tab names a licence for every bundled component. */
     #[DataProvider('webUiComponents')]
     public function testWebUiLicenceTabNamesEachBundledComponent(string $component, string $licence): void
     {
@@ -130,13 +118,8 @@ final class LicenceFilesTest extends TestCase
         return [
             'Readability' => ['PHP Readability', 'Apache License v2'],
             'SimplePie' => ['SimplePie', 'BSD'],
-            'FeedWriter' => ['FeedWriter', 'GPL v3'],
             'Humble HTTP Agent' => ['Humble HTTP Agent', 'AGPL v3'],
-            'Rolling Curl' => ['Rolling Curl', 'Apache License v2'],
             'Text_LanguageDetect' => ['Text_LanguageDetect', 'BSD'],
-            'jQuery' => ['jQuery', 'MIT'],
-            'Bootstrap' => ['Bootstrap', 'Apache License v2'],
-            'CodeMirror' => ['CodeMirror', 'MIT'],
         ];
     }
 

@@ -1,1109 +1,553 @@
 <?php
-/** 
-* Arc90's Readability ported to PHP for FiveFilters.org
-* Based on readability.js version 1.7.1 (without multi-page support)
-* Updated to allow HTML5 parsing with html5lib
-* Updated with lightClean mode to preserve more images and youtube/vimeo/viddler embeds
-* Updated to allow HTML5 parsing with Gumbo PHP
-* ------------------------------------------------------
-* Original URL: http://lab.arc90.com/experiments/readability/js/readability.js
-* Arc90's project URL: http://lab.arc90.com/experiments/readability/
-* JS Source: http://code.google.com/p/arc90labs-readability
-* Ported by: Keyvan Minoukadeh, http://www.keyvan.net
-* More information: http://fivefilters.org/content-only/
-* License: Apache License, Version 2.0 (text: ../../LICENSE-Apache-2.0.txt)
-* Requires: PHP5
-* Date: 2017-02-05
-*
-* Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker),
-* 2026-11-26: removed the mb_convert_encoding(..., 'HTML-ENTITIES') round trip and
-* replaced the remaining HTML-ENTITIES conversion with mb_encode_numericentity()
-* (HTML-ENTITIES is deprecated since PHP 8.2).
-* 2026-12-10: works on the Dom\HTMLDocument from HtmlSanitizer::parse() (PHP's HTML5
-* parser, or libxml's imported into it), whose elements are in no namespace. The Gumbo
-* and HTML5-PHP parsers and JSLikeHTMLElement are gone: each innerHTML assignment is now
-* a DOM operation (divs turned into paragraphs, killBreaks(), the <br> before <p> clean-up,
-* footnotes, the body restored for another pass), which also no longer serializes and parses
-* the article again. Loops that removed nodes from live node lists walk the tree or a copy
-* of the list instead, with the same results. cleanConditionally() reads each element's
-* text once, and getInnerText() reads textContent once (it read it three times).
-*
-* Differences between the PHP port and the original
-* ------------------------------------------------------
-* Arc90's Readability is designed to run in the browser. It works on the DOM 
-* tree (the parsed HTML) after the page's CSS styles have been applied and 
-* Javascript code executed. This PHP port does not run inside a browser. 
-* We use PHP's ability to parse HTML to build our DOM tree, but we cannot 
-* rely on CSS or Javascript support. As such, the results will not always 
-* match Arc90's Readability. (For example, if a web page contains CSS style 
-* rules or Javascript code which hide certain HTML elements from display, 
-* Arc90's Readability will dismiss those from consideration but our PHP port, 
-* unable to understand CSS or Javascript, will not know any better.)
-* 
-* Another significant difference is that the aim of Arc90's Readability is 
-* to re-present the main content block of a given web page so users can 
-* read it more easily in their browsers. Correct identification, clean up, 
-* and separation of the content block is only a part of this process. 
-* This PHP port is only concerned with this part, it does not include code 
-* that relates to presentation in the browser - Arc90 already do 
-* that extremely well, and for PDF output there's FiveFilters.org's 
-* PDF Newspaper: http://fivefilters.org/pdf-newspaper/.
-* 
-* Finally, this class contains methods that might be useful for developers 
-* working on HTML document fragments. So without deviating too much from 
-* the original code (which I don't want to do because it makes debugging 
-* and updating more difficult), I've tried to make it a little more 
-* developer friendly. You should be able to use the methods here on 
-* existing Dom\Element objects without passing an entire HTML document to 
-* be parsed.
-*/
+declare(strict_types=1);
 
-class Readability
+/**
+ * Finds the article in a page, as Arc90's Readability does: PHP Readability, a port of readability.js 1.7.1.
+ *
+ * Original: http://lab.arc90.com/experiments/readability/, http://code.google.com/p/arc90labs-readability
+ * Ported by: Keyvan Minoukadeh, http://www.keyvan.net (2017-02-05)
+ * License: Apache License, Version 2.0 (text: ../../LICENSE-Apache-2.0.txt)
+ *
+ * The original works in a browser. This one cannot tell what CSS or scripts show or hide, and only finds the article and
+ * cleans it up. It also keeps more images, and YouTube and Vimeo videos.
+ *
+ * Changed in this fork (https://github.com/sinerova/fivefilters-full-text-rss-docker):
+ * 2026-11-26: no conversion to HTML entities, which PHP 8.2 deprecates.
+ * 2026-12-10: works on a Dom\HTMLDocument, whose elements are in no namespace (see HtmlSanitizer::parse()), and changes
+ *   it only with DOM operations, where the original assigns innerHTML.
+ * 2027-01-01: rewritten with types and in smaller functions, with the same results. Options that nothing changed, the
+ *   debug output and the page that the original shows the article in are gone.
+ */
+final class Readability
 {
-	public $version = '1.7.1-without-multi-page';
-	public $convertLinksToFootnotes = false;
-	public $revertForcedParagraphElements = true;
-	public $articleTitle;
-	public $articleContent;
-	public $dom = null;
-	public $url = null; // optional - URL where HTML was retrieved
-	public $debug = false;
-	public $lightClean = true; // preserves more content (experimental) added 2012-09-19
-	protected $body = null; // 
-	protected $bodyCache = null; // A copy of the body in case we need to re-use it later
-	protected $flags = 7; // 1 | 2 | 4;   // Start with all flags set.
-	protected $success = false; // indicates whether we were able to extract or not
-	
-	/**
-	* All of the regular expressions in use within readability.
-	* Defined up here so we don't instantiate them repeatedly in loops.
-	**/
-	public $regexps = array(
-		'unlikelyCandidates' => '/combx|comment|community|disqus|extra|foot|header|menu|remark|rss|shoutbox|sidebar|sponsor|ad-break|agegate|pagination|pager|popup/i',
-		'okMaybeItsACandidate' => '/and|article|body|column|main|shadow/i',
-		'positive' => '/article|body|content|entry|hentry|main|page|attachment|pagination|post|text|blog|story/i',
-		'negative' => '/combx|comment|com-|contact|foot|footer|_nav|footnote|masthead|media|meta|outbrain|promo|related|scroll|shoutbox|sidebar|sponsor|shopping|tags|tool|widget/i',
-		// Tested against the names of descendant elements (and the text of comments), as it was against the
-		// serialized markup: a prefix, so <a also matches abbr, article, aside and audio, <p also picture.
-		'divToPElements' => '/^(a|blockquote|dl|div|img|ol|p|pre|table|ul)/i',
-		'replaceBrs' => '/(?:<br[^>]*+>[ \n\r\t]*+){2,}+/i', // possessive: no limit to the number of <br>s
-		'replaceFonts' => '/<(\/?)font[^>]*>/i',
-		// 'trimRe' => '/^\s+|\s+$/g', // PHP has trim()
-		'normalize' => '/\s{2,}/',
-		'video' => '!//(player\.|www\.)?(youtube\.com|vimeo\.com|viddler\.com|soundcloud\.com|twitch\.tv|openload\.co)!i',
-		'skipFootnoteLink' => '/^\s*(\[?[a-z0-9]{1,2}\]?|^|edit|citation needed)\s*$/i'
-	);	
-	
-	/* constants */
-	const FLAG_STRIP_UNLIKELYS = 1;
-	const FLAG_WEIGHT_CLASSES = 2;
-	const FLAG_CLEAN_CONDITIONALLY = 4;
-
-	/** White space as \s matched it in the serialized markup (no /u). */
-	const WHITESPACE = " \t\n\x0B\f\r";
-	
-	/**
-	* Create instance of Readability
-	* @param string UTF-8 encoded string
-	* @param string (optional) URL associated with HTML (used for footnotes)
-	* @param string which parser to use for turning raw HTML into a DOM tree: 'libxml', or the HTML5 parser for
-	*        anything else ('html5php', 'html5lib'); see HtmlSanitizer::parse()
-	*/	
-	function __construct($html, $url=null, $parser='libxml')
-	{
-		$this->url = $url;
-		/* Turn all double <br>s into <p>s */
-		$html = preg_replace($this->regexps['replaceBrs'], '</p><p>', $html);
-		$html = preg_replace($this->regexps['replaceFonts'], '<$1span>', $html);
-		$this->dom = HtmlSanitizer::parse($html, $parser);
-	}
-
-	/**
-	* Create an element in this document, in no namespace like the parsed ones.
-	* (Dom\HTMLDocument::createElement() would put it in the HTML namespace, where XPath does not find it.)
-	*
-	* @return Dom\Element
-	*/
-	public function createElement($name) {
-		return $this->dom->createElementNS(null, $name);
-	}
-
-	/**
-	* Get article title element
-	* @return Dom\Element
-	*/
-	public function getTitle() {
-		return $this->articleTitle;
-	}
-	
-	/**
-	* Get article content element
-	* @return Dom\Element
-	*/
-	public function getContent() {
-		return $this->articleContent;
-	}	
-	
-	/**
-	* Runs readability.
-	* 
-	* Workflow:
-	*  1. Prep the document by removing script tags, css, etc.
-	*  2. Build readability's DOM tree.
-	*  3. Grab the article content from the current dom tree.
-	*  4. Replace the current DOM tree with the new one.
-	*  5. Read peacefully.
-	*
-	* @return boolean true if we found content, false otherwise
-	**/
-	public function init()
-	{
-		if (!isset($this->dom->documentElement)) return false;
-		$this->removeScripts($this->dom);
-		
-		// Assume successful outcome
-		$this->success = true;
-
-		$bodyElems = $this->dom->getElementsByTagName('body');
-		if ($bodyElems->length > 0) {
-			if ($this->bodyCache === null) {
-				$this->bodyCache = $bodyElems->item(0)->cloneNode(true);
-			}
-			if ($this->body === null) {
-				$this->body = $bodyElems->item(0);
-			}
-		}
-
-		$this->prepDocument();
-
-		/* Build readability's DOM tree */
-		$overlay        = $this->createElement('div');
-		$innerDiv       = $this->createElement('div');
-		$articleTitle   = $this->getArticleTitle();
-		$articleContent = $this->grabArticle();
-
-		if (!$articleContent) {
-			$this->success = false;
-			$articleContent = $this->createElement('div');
-			$articleContent->setAttribute('id', 'readability-content');
-			$p = $this->createElement('p');
-			$p->textContent = 'Sorry, Readability was unable to parse this page for content.';
-			$articleContent->appendChild($p);
-		}
-		
-		$overlay->setAttribute('id', 'readOverlay');
-		$innerDiv->setAttribute('id', 'readInner');
-
-		/* Glue the structure of our document together. */
-		$innerDiv->appendChild($articleTitle);
-		$innerDiv->appendChild($articleContent);
-		$overlay->appendChild($innerDiv);
-		
-		/* Clear the old HTML, insert the new content. */
-		$this->body->replaceChildren($overlay);
-		$this->body->removeAttribute('style');
-
-		$this->postProcessContent($articleContent);
-		
-		// Set title and content instance variables
-		$this->articleTitle = $articleTitle;
-		$this->articleContent = $articleContent;
-		
-		return $this->success;
-	}
-	
-	/**
-	* Debug
-	*/
-	protected function dbg($msg) {
-		if ($this->debug) echo '* ',$msg, "\n";
-	}
-	
-	/**
-	* Run any post-process modifications to article content as necessary.
-	*
-	* @param Dom\Element
-	* @return void
-	*/
-	public function postProcessContent($articleContent) {
-		if ($this->convertLinksToFootnotes && !preg_match('/wikipedia\.org/', (string)$this->url)) { 
-			$this->addFootnotes($articleContent);
-		}
-	}
-	
-	/**
-	* Get the article title as an H1.
-	*
-	* @return Dom\Element
-	*/
-	protected function getArticleTitle() {
-		$curTitle = $origTitle = $this->getInnerText($this->dom->getElementsByTagName('title')->item(0));
-		
-		if (preg_match('/ [\|\-] /', $curTitle))
-		{
-			$curTitle = preg_replace('/(.*)[\|\-] .*/i', '$1', $origTitle);
-			
-			if (count(explode(' ', $curTitle)) < 3) {
-				$curTitle = preg_replace('/[^\|\-]*[\|\-](.*)/i', '$1', $origTitle);
-			}
-		}
-		else if (strpos($curTitle, ': ') !== false)
-		{
-			$curTitle = preg_replace('/.*:(.*)/i', '$1', $origTitle);
-
-			if (count(explode(' ', $curTitle)) < 3) {
-				$curTitle = preg_replace('/[^:]*[:](.*)/i','$1', $origTitle);
-			}
-		}
-		else if(strlen($curTitle) > 150 || strlen($curTitle) < 15)
-		{
-			$hOnes = $this->dom->getElementsByTagName('h1');
-			if($hOnes->length == 1)
-			{
-				$curTitle = $this->getInnerText($hOnes->item(0));
-			}
-		}
-
-		$curTitle = trim($curTitle);
-
-		if (count(explode(' ', $curTitle)) <= 4) {
-			$curTitle = $origTitle;
-		}
-		
-		$articleTitle = $this->createElement('h1');
-		$articleTitle->textContent = $curTitle;
-		
-		return $articleTitle;
-	}
-	
-	/**
-	* Prepare the HTML document for readability to scrape it.
-	* This includes things like stripping javascript, CSS, and handling terrible markup.
-	* 
-	* @return void
-	**/
-	protected function prepDocument() {
-		/**
-		* In some cases a body element can't be found (if the HTML is totally hosed for example)
-		* so we create a new body node and append it to the document.
-		*/
-		if ($this->body === null)
-		{
-			$this->body = $this->createElement('body');
-			$this->dom->documentElement->appendChild($this->body);
-		}
-		$this->body->setAttribute('id', 'readabilityBody');
-
-		/* Remove all style tags in head */
-		foreach (iterator_to_array($this->dom->getElementsByTagName('style')) as $style) {
-			$style->remove();
-		}
-
-		/* Turn all double br's into p's */
-		/* Note, this is pretty costly as far as processing goes. Maybe optimize later. */
-		//document.body.innerHTML = document.body.innerHTML.replace(readability.regexps.replaceBrs, '</p><p>').replace(readability.regexps.replaceFonts, '<$1span>');
-		// We do this in the constructor for PHP as that's when we have raw HTML - before parsing it into a DOM tree.
-		// Manipulating innerHTML as it's done in JS is not possible in PHP.
-	}
-
-	/**
-	* For easier reading, convert this document to have footnotes at the bottom rather than inline links.
-	* @see http://www.roughtype.com/archives/2010/05/experiments_in.php
-	*
-	* @return void
-	**/
-	public function addFootnotes($articleContent) {
-		$footnotesWrapper = $this->createElement('div');
-		$footnotesWrapper->setAttribute('id', 'readability-footnotes');
-		$footnotesWrapper->appendChild($this->createElement('h3'))->textContent = 'References';
-		
-		$articleFootnotes = $this->createElement('ol');
-		$articleFootnotes->setAttribute('id', 'readability-footnotes-list');
-		$footnotesWrapper->appendChild($articleFootnotes);
-		
-		$linkCount = 0;
-		// A copy of the list: the reference links added below are not footnoted again.
-		foreach (iterator_to_array($articleContent->getElementsByTagName('a')) as $articleLink)
-		{
-			$footnoteLink = $articleLink->cloneNode(true);
-			$linkDomain   = @parse_url((string)$footnoteLink->getAttribute('href'), PHP_URL_HOST);
-			if (!$linkDomain && isset($this->url)) $linkDomain = @parse_url($this->url, PHP_URL_HOST);
-			//linkDomain   = footnoteLink.host ? footnoteLink.host : document.location.host,
-			$linkText     = $this->getInnerText($articleLink);
-			
-			if ((strpos((string)$articleLink->getAttribute('class'), 'readability-DoNotFootnote') !== false) || preg_match($this->regexps['skipFootnoteLink'], $linkText)) {
-				continue;
-			}
-			
-			$linkCount++;
-
-			/** Add a superscript reference after the article link */
-			$refLink = $this->createElement('a');
-			$refLink->setAttribute('href', '#readabilityFootnoteLink-' . $linkCount);
-			$refLink->appendChild($this->createElement('small'))->appendChild($this->createElement('sup'))->textContent = '[' . $linkCount . ']';
-			$refLink->setAttribute('class', 'readability-DoNotFootnote');
-			$refLink->setAttribute('style', 'color: inherit;');
-			$articleLink->after($refLink);
-
-			$articleLink->setAttribute('style', 'color: inherit; text-decoration: none;');
-			$articleLink->setAttribute('name', 'readabilityLink-' . $linkCount);
-
-			$footnote = $this->createElement('li');
-			$backLink = $footnote->appendChild($this->createElement('small'))->appendChild($this->createElement('sup'))->appendChild($this->createElement('a'));
-			$backLink->setAttribute('href', '#readabilityLink-' . $linkCount);
-			$backLink->setAttribute('title', 'Jump to Link in Article');
-			$backLink->textContent = '^';
-			$footnote->append(' ');
-
-			$footnoteLink->textContent = ($footnoteLink->getAttribute('title') != '' ? $footnoteLink->getAttribute('title') : $linkText);
-			$footnoteLink->setAttribute('name', 'readabilityFootnoteLink-' . $linkCount);
-			
-			$footnote->appendChild($footnoteLink);
-			if ($linkDomain) $footnote->appendChild($this->createElement('small'))->textContent = ' (' . $linkDomain . ')';
-			
-			$articleFootnotes->appendChild($footnote);
-		}
-
-		if ($linkCount > 0) {
-			$articleContent->appendChild($footnotesWrapper);           
-		}
-	}
-
-	/**
-	* Reverts P elements with class 'readability-styled'
-	* to text nodes - which is what they were before.
-	*
-	* @param Dom\Element
-	* @return void
-	*/
-	function revertReadabilityStyledElements($articleContent) {
-		foreach (iterator_to_array($articleContent->getElementsByTagName('p')) as $e) {
-			if ($e->getAttribute('class') === 'readability-styled') {
-				$e->replaceWith($e->textContent);
-			}
-		}
-	}
-	
-	/**
-	* Prepare the article node for display. Clean out any inline styles,
-	* iframes, forms, strip extraneous <p> tags, etc.
-	*
-	* @param Dom\Element
-	* @return void
-	*/
-	function prepArticle($articleContent) {
-		$this->cleanStyles($articleContent);
-		$this->killBreaks($articleContent);
-		if ($this->revertForcedParagraphElements) {
-			$this->revertReadabilityStyledElements($articleContent);
-		}
-
-		/* Clean out junk from the article content */
-		$this->cleanConditionally($articleContent, 'form');
-		$this->clean($articleContent, 'object');
-		$this->clean($articleContent, 'h1');
-
-		/**
-		* If there is only one h2, they are probably using it
-		* as a header and not a subheader, so remove it since we already have a header.
-		***/
-		if (!$this->lightClean && ($articleContent->getElementsByTagName('h2')->length == 1)) {
-			$this->clean($articleContent, 'h2'); 
-		}
-		$this->clean($articleContent, 'iframe');
-
-		$this->cleanHeaders($articleContent);
-
-		/* Do these last as the previous stuff may have removed junk that will affect these */
-		$this->cleanConditionally($articleContent, 'table');
-		$this->cleanConditionally($articleContent, 'ul');
-		$this->cleanConditionally($articleContent, 'div');
-
-		/* Remove extra paragraphs */
-		foreach (array_reverse(iterator_to_array($articleContent->getElementsByTagName('p'))) as $p)
-		{
-			$imgCount    = $p->getElementsByTagName('img')->length;
-			$embedCount  = $p->getElementsByTagName('embed')->length;
-			$objectCount = $p->getElementsByTagName('object')->length;
-			$iframeCount = $p->getElementsByTagName('iframe')->length;
-			
-			if ($imgCount === 0 && $embedCount === 0 && $objectCount === 0 && $iframeCount === 0 && $this->getInnerText($p, false) == '')
-			{
-				$p->remove();
-			}
-		}
-
-		/* Remove a <br> (and the white space after it) that comes just before a paragraph */
-		//articleContent.innerHTML = articleContent.innerHTML.replace(/<br[^>]*>\s*<p/gi, '<p');
-		foreach (iterator_to_array($articleContent->getElementsByTagName('br')) as $br) {
-			$next = $br->nextSibling;
-			$gap = array();
-			while ($next instanceof Dom\Text && strspn($next->data, self::WHITESPACE) === strlen($next->data)) {
-				$gap[] = $next;
-				$next = $next->nextSibling;
-			}
-			// <p also matches pre, picture, param, ... (see divToPElements)
-			if ($next instanceof Dom\Element && strncasecmp($next->localName, 'p', 1) === 0) {
-				foreach ($gap as $text) $text->remove();
-				$br->remove();
-			}
-		}
-	}
-	
-	/**
-	* Initialize a node with the readability object. Also checks the
-	* className/id for special names to add to its score.
-	*
-	* @param Element
-	* @return void
-	**/
-	protected function initializeNode($node) {
-		$readability = $this->dom->createAttribute('readability');
-		$readability->value = 0; // this is our contentScore
-		$node->setAttributeNode($readability);		         
-
-		switch (strtoupper($node->tagName)) { // unsure if strtoupper is needed, but using it just in case
-			case 'DIV':
-				$readability->value += 5;
-				break;
-
-			case 'PRE':
-			case 'TD':
-			case 'BLOCKQUOTE':
-				$readability->value += 3;
-				break;
-				
-			case 'ADDRESS':
-			case 'OL':
-			case 'UL':
-			case 'DL':
-			case 'DD':
-			case 'DT':
-			case 'LI':
-			case 'FORM':
-				$readability->value -= 3;
-				break;
-
-			case 'H1':
-			case 'H2':
-			case 'H3':
-			case 'H4':
-			case 'H5':
-			case 'H6':
-			case 'TH':
-				$readability->value -= 5;
-				break;
-		}
-		$readability->value += $this->getClassWeight($node);
-	}
-
-	/**
-	* The element after $node in document order, inside $root. Its descendants are skipped if $skipChildren.
-	*
-	* @return Dom\Element|null
-	*/
-	protected static function nextElement($node, $root, $skipChildren=false) {
-		if (!$skipChildren && $node->firstElementChild !== null) return $node->firstElementChild;
-		for (; $node !== null && $node !== $root; $node = $node->parentNode) {
-			if ($node->nextElementSibling !== null) return $node->nextElementSibling;
-		}
-		return null;
-	}
-
-	/**
-	* True if a descendant of $node is one of the block elements in divToPElements (or a comment's text
-	* mentions one).
-	*
-	* @return boolean
-	*/
-	protected function hasBlockChild($node) {
-		$n = $node->firstChild;
-		while ($n !== null) {
-			if ($n instanceof Dom\Element) {
-				if (preg_match($this->regexps['divToPElements'], $n->localName)) return true;
-				if ($n->firstChild !== null) {
-					$n = $n->firstChild;
-					continue;
-				}
-			} elseif ($n instanceof Dom\Comment && preg_match('/<(a|blockquote|dl|div|img|ol|p|pre|table|ul)/i', $n->data)) {
-				return true;
-			}
-			while ($n !== $node && $n->nextSibling === null) $n = $n->parentNode;
-			$n = ($n === $node) ? null : $n->nextSibling;
-		}
-		return false;
-	}
-	
-	/***
-	* grabArticle - Using a variety of metrics (content score, classname, element types), find the content that is
-	*               most likely to be the stuff a user wants to read. Then return it wrapped up in a div.
-	*
-	* @return Dom\Element
-	**/
-	protected function grabArticle($page=null) {
-		$stripUnlikelyCandidates = $this->flagIsActive(self::FLAG_STRIP_UNLIKELYS);
-		if (!$page) $page = $this->dom;
-		/**
-		* First, node prepping. Trash nodes that look cruddy (like ones with the class name "comment", etc), and turn divs
-		* into P tags where they have been used inappropriately (as in, where they contain no other block level elements.)
-		*
-		* Every element in the page, in document order: the page's elements as a live list would give them, walked
-		* by hand so that elements can be removed and replaced on the way.
-		**/
-		$nodesToScore = array();
-		$node = ($page instanceof Dom\Document) ? $page->documentElement : $page->firstElementChild;
-		while ($node !== null) {
-			$tagName = strtoupper($node->tagName);
-			/* Remove unlikely candidates */
-			if ($stripUnlikelyCandidates) {
-				$unlikelyMatchString = $node->getAttribute('class') . $node->getAttribute('id');
-				if (
-					preg_match($this->regexps['unlikelyCandidates'], $unlikelyMatchString) &&
-					!preg_match($this->regexps['okMaybeItsACandidate'], $unlikelyMatchString) &&
-					$tagName != 'BODY'
-				)
-				{
-					$this->dbg('Removing unlikely candidate - ' . $unlikelyMatchString);
-					$next = self::nextElement($node, $page, true);
-					$node->remove();
-					$node = $next;
-					continue;
-				}               
-			}
-
-			if ($tagName == 'P' || $tagName == 'TD' || $tagName == 'PRE') {
-				$nodesToScore[] = $node;
-			}
-
-			/* Turn all divs that don't have children block level elements into p's */
-			if ($tagName == 'DIV') {
-				if (!$this->hasBlockChild($node)) {
-					//$this->dbg('Altering div to p');
-					$newNode = $this->createElement('p');
-					$newNode->append(...iterator_to_array($node->childNodes));
-					$node->replaceWith($newNode);
-					$nodesToScore[] = $newNode;
-					$node = $newNode;
-				}
-				else
-				{
-					/* EXPERIMENTAL */
-					// TODO: change these p elements back to text nodes after processing
-					foreach (iterator_to_array($node->childNodes) as $childNode) {
-						if ($childNode->nodeType == XML_TEXT_NODE) {
-							//$this->dbg('replacing text node with a p tag with the same content.');
-							$p = $this->createElement('p');
-							$p->textContent = $childNode->data;
-							$p->setAttribute('style', 'display: inline;');
-							$p->setAttribute('class', 'readability-styled');
-							$childNode->replaceWith($p);
-						}
-					}
-				}
-			}
-			$node = self::nextElement($node, $page);
-		}
-		
-		/**
-		* Loop through all paragraphs, and assign a score to them based on how content-y they look.
-		* Then add their score to their parent node.
-		*
-		* A score is determined by things like number of commas, class names, etc. Maybe eventually link density.
-		**/
-		$candidates = array();
-		foreach ($nodesToScore as $nodeToScore) {
-			$parentNode      = $nodeToScore->parentNode;
-			if (!($parentNode instanceof Dom\Element)) {
-				continue;
-			}
-			$grandParentNode = ($parentNode->parentNode instanceof Dom\Element) ? $parentNode->parentNode : null;
-			$innerText       = $this->getInnerText($nodeToScore);
-
-			/* If this paragraph is less than 25 characters, don't even count it. */
-			if(strlen($innerText) < 25) {
-				continue;
-			}
-
-			/* Initialize readability data for the parent. */
-			if (!$parentNode->hasAttribute('readability')) 
-			{
-				$this->initializeNode($parentNode);
-				$candidates[] = $parentNode;
-			}
-
-			/* Initialize readability data for the grandparent. */
-			if ($grandParentNode && !$grandParentNode->hasAttribute('readability'))
-			{
-				$this->initializeNode($grandParentNode);
-				$candidates[] = $grandParentNode;
-			}
-
-			$contentScore = 0;
-
-			/* Add a point for the paragraph itself as a base. */
-			$contentScore++;
-
-			/* Add points for any commas within this paragraph */
-			$contentScore += count(explode(',', $innerText));
-			
-			/* For every 100 characters in this paragraph, add another point. Up to 3 points. */
-			$contentScore += min(floor(strlen($innerText) / 100), 3);
-			
-			/* Add the score to the parent. The grandparent gets half. */
-			$parentNode->getAttributeNode('readability')->value += $contentScore;
-
-			if ($grandParentNode) {
-				$grandParentNode->getAttributeNode('readability')->value += $contentScore/2;             
-			}
-		}
-
-		/**
-		* After we've calculated scores, loop through all of the possible candidate nodes we found
-		* and find the one with the highest score.
-		**/
-		$topCandidate = null;
-		foreach ($candidates as $candidate)
-		{
-			/**
-			* Scale the final candidates score based on link density. Good content should have a
-			* relatively small link density (5% or less) and be mostly unaffected by this operation.
-			**/
-			$readability = $candidate->getAttributeNode('readability');
-			$readability->value = $readability->value * (1-$this->getLinkDensity($candidate));
-
-			$this->dbg('Candidate: ' . $candidate->tagName . ' (' . $candidate->getAttribute('class') . ':' . $candidate->getAttribute('id') . ') with score ' . $readability->value);
-
-			if (!$topCandidate || $readability->value > (int)$topCandidate->getAttribute('readability')) {
-				$topCandidate = $candidate;
-			}
-		}
-
-		/**
-		* If we still have no top candidate, just use the body as a last resort.
-		* We also have to copy the body node so it is something we can modify.
-		**/
-		if ($topCandidate === null || strtoupper($topCandidate->tagName) == 'BODY')
-		{
-			$topCandidate = $this->createElement('div');
-			$root = ($page instanceof Dom\Document) ? $page->documentElement : $page;
-			if ($root !== null) {
-				// Copies, as the original's innerHTML assignments made, so that $this->body is not part of the article.
-				foreach (iterator_to_array($root->childNodes) as $child) {
-					$topCandidate->appendChild($child->cloneNode(true));
-				}
-				$root->replaceChildren($topCandidate);
-			}
-			$this->initializeNode($topCandidate);
-		}
-
-		/**
-		* Now that we have the top candidate, look through its siblings for content that might also be related.
-		* Things like preambles, content split by ads that we removed, etc.
-		**/
-		$articleContent        = $this->createElement('div');
-		$articleContent->setAttribute('id', 'readability-content');
-		$siblingScoreThreshold = max(10, ((int)$topCandidate->getAttribute('readability')) * 0.2);
-		// A copy of the list: appending a sibling to the article removes it from its parent.
-		$siblingNodes          = ($topCandidate->parentNode !== null) ? iterator_to_array($topCandidate->parentNode->childNodes) : array();
-
-		foreach ($siblingNodes as $siblingNode)
-		{
-			$append      = false;
-			$isElement   = ($siblingNode instanceof Dom\Element);
-
-			$this->dbg('Looking at sibling node: ' . $siblingNode->nodeName . (($isElement && $siblingNode->hasAttribute('readability')) ? (' with score ' . $siblingNode->getAttribute('readability')) : ''));
-
-			//dbg('Sibling has score ' . ($siblingNode->readability ? siblingNode.readability.contentScore : 'Unknown'));
-
-			if ($siblingNode === $topCandidate)
-			{
-				$append = true;
-			}
-
-			$contentBonus = 0;
-			/* Give a bonus if sibling nodes and top candidates have the example same classname */
-			if ($isElement && $siblingNode->getAttribute('class') == $topCandidate->getAttribute('class') && $topCandidate->getAttribute('class') != '') {
-				$contentBonus += ((int)$topCandidate->getAttribute('readability')) * 0.2;
-			}
-
-			if ($isElement && $siblingNode->hasAttribute('readability') && (((int)$siblingNode->getAttribute('readability')) + $contentBonus) >= $siblingScoreThreshold)
-			{
-				$append = true;
-			}
-			
-			if (strtoupper($siblingNode->nodeName) == 'P') {
-				$linkDensity = $this->getLinkDensity($siblingNode);
-				$nodeContent = $this->getInnerText($siblingNode);
-				$nodeLength  = strlen($nodeContent);
-				
-				if ($nodeLength > 80 && $linkDensity < 0.25)
-				{
-					$append = true;
-				}
-				else if ($nodeLength < 80 && $linkDensity === 0 && preg_match('/\.( |$)/', $nodeContent))
-				{
-					$append = true;
-				}
-			}
-
-			if ($append)
-			{
-				$this->dbg('Appending node: ' . $siblingNode->nodeName);
-
-				$sibNodeName = strtoupper($siblingNode->nodeName);
-				if ($sibNodeName != 'DIV' && $sibNodeName != 'P') {
-					/* We have a node that isn't a common block level element, like a form or td tag. Turn it into a div so it doesn't get filtered out later by accident. */
-					
-					$this->dbg('Altering siblingNode of ' . $sibNodeName . ' to div.');
-					$nodeToAppend = $this->createElement('div');
-					$nodeToAppend->setAttribute('id', (string)$siblingNode->getAttribute('id'));
-					// A copy of the content, as the original's innerHTML assignment made: the sibling stays where it is.
-					foreach ($siblingNode->childNodes as $child) {
-						$nodeToAppend->appendChild($child->cloneNode(true));
-					}
-				} else {
-					$nodeToAppend = $siblingNode;
-				}
-				
-				/* To ensure a node does not interfere with readability styles, remove its classnames */
-				$nodeToAppend->removeAttribute('class');
-
-				/* Append sibling and subtract from our list because it removes the node when you append to another node */
-				$articleContent->appendChild($nodeToAppend);
-			}
-		}
-
-		/**
-		* So we have all of the content that we need. Now we clean it up for presentation.
-		**/
-		$this->prepArticle($articleContent);
-
-		/**
-		* Now that we've gone through the full algorithm, check to see if we got any meaningful content.
-		* If we didn't, we may need to re-run grabArticle with different flags set. This gives us a higher
-		* likelihood of finding the content, and the sieve approach gives us a higher likelihood of
-		* finding the -right- content.
-		**/
-		if (strlen($this->getInnerText($articleContent, false)) < 250)
-		{
-			// Restore the body as it was before the first pass.
-			$this->body->replaceChildren();
-			if ($this->bodyCache !== null) {
-				$this->body->append(...iterator_to_array($this->bodyCache->cloneNode(true)->childNodes));
-			}
-			
-			if ($this->flagIsActive(self::FLAG_STRIP_UNLIKELYS)) {
-				$this->removeFlag(self::FLAG_STRIP_UNLIKELYS);
-				return $this->grabArticle($this->body);
-			}
-			else if ($this->flagIsActive(self::FLAG_WEIGHT_CLASSES)) {
-				$this->removeFlag(self::FLAG_WEIGHT_CLASSES);
-				return $this->grabArticle($this->body);              
-			}
-			else if ($this->flagIsActive(self::FLAG_CLEAN_CONDITIONALLY)) {
-				$this->removeFlag(self::FLAG_CLEAN_CONDITIONALLY);
-				return $this->grabArticle($this->body);
-			}
-			else {
-				return false;
-			}
-		}
-		return $articleContent;
-	}
-	
-	/**
-	* Remove script tags from document
-	*
-	* @param Dom\Document|Dom\Element
-	* @return void
-	*/
-	public function removeScripts($doc) {
-		foreach (iterator_to_array($doc->getElementsByTagName('script')) as $script) {
-			$script->remove();
-		}
-	}
-	
-	/**
-	* Get the inner text of a node.
-	* This also strips out any excess whitespace to be found.
-	*
-	* @param Dom\Element $
-	* @param boolean $normalizeSpaces (default: true)
-	* @return string
-	**/
-	public function getInnerText($e, $normalizeSpaces=true) {
-		// Each read of textContent builds the text of the whole subtree again, so read it once. ($e can be null.)
-		$textContent = trim((string)($e->textContent ?? ''));
-		return $normalizeSpaces ? preg_replace($this->regexps['normalize'], ' ', $textContent) : $textContent;
-	}
-
-	/**
-	* Remove the style attribute on every $e and under.
-	*
-	* @param Dom\Element $e
-	* @return void
-	*/
-	public function cleanStyles($e) {
-		if (!is_object($e)) return;
-		foreach ($e->getElementsByTagName('*') as $elem) {
-			$elem->removeAttribute('style');
-		}
-	}
-	
-	/**
-	* Get the density of links as a percentage of the content
-	* This is the amount of text that is inside a link divided by the total text in the node.
-	* 
-	* @param Dom\Element $e
-	* @param string $innerText the element's getInnerText(), if the caller has it already
-	* @return number (float)
-	*/
-	public function getLinkDensity($e, $innerText=null) {
-		$textLength = strlen($innerText ?? $this->getInnerText($e));
-		if ($textLength === 0) {
-			return 0;
-		}
-		$linkLength = 0;
-		foreach ($e->getElementsByTagName('a') as $link) {
-			$linkLength += strlen($this->getInnerText($link));
-		}
-		return $linkLength / $textLength;
-	}
-	
-	/**
-	* Get an elements class/id weight. Uses regular expressions to tell if this 
-	* element looks good or bad.
-	*
-	* @param Dom\Element $e
-	* @return number (Integer)
-	*/
-	public function getClassWeight($e) {
-		if(!$this->flagIsActive(self::FLAG_WEIGHT_CLASSES)) {
-			return 0;
-		}
-
-		$weight = 0;
-
-		/* Look for a special classname */
-		$class = (string)$e->getAttribute('class');
-		if ($class != '')
-		{
-			if (preg_match($this->regexps['negative'], $class)) {
-				$weight -= 25;
-			}
-			if (preg_match($this->regexps['positive'], $class)) {
-				$weight += 25;
-			}
-		}
-
-		/* Look for a special ID */
-		$id = (string)$e->getAttribute('id');
-		if ($id != '')
-		{
-			if (preg_match($this->regexps['negative'], $id)) {
-				$weight -= 25;
-			}
-			if (preg_match($this->regexps['positive'], $id)) {
-				$weight += 25;
-			}
-		}
-		return $weight;
-	}
-
-	/**
-	* Remove extraneous break tags from a node: a run of <br>s, with only white space between them, becomes one
-	* <br>, and the white space after it goes. (Formerly a regular expression on the serialized markup, which
-	* matched <br>s without attributes.)
-	*
-	* @param Dom\Element $node
-	* @return void
-	*/
-	public function killBreaks($node) {
-		foreach (iterator_to_array($node->getElementsByTagName('br')) as $br) {
-			if ($br->parentNode === null || $br->hasAttributes()) continue; // removed below, or not matched
-			for ($next = $br->nextSibling; $next !== null; $next = $br->nextSibling) {
-				if ($next instanceof Dom\Text) {
-					$rest = ltrim($next->data, self::WHITESPACE);
-					if ($rest !== '') {
-						$next->data = $rest;
-						break;
-					}
-				} elseif (!($next instanceof Dom\Element && $next->localName === 'br' && !$next->hasAttributes())) {
-					break;
-				}
-				$next->remove();
-			}
-		}
-	}
-
-	/**
-	* Clean a node of all elements of type "tag".
-	* (Unless it's a youtube/vimeo video. People love movies.)
-	*
-	* Updated 2012-09-18 to preserve youtube/vimeo iframes
-	*
-	* @param Dom\Element $e
-	* @param string $tag
-	* @return void
-	*/
-	public function clean($e, $tag) {
-		$isEmbed = ($tag == 'iframe' || $tag == 'object' || $tag == 'embed');
-		
-		foreach (array_reverse(iterator_to_array($e->getElementsByTagName($tag))) as $target) {
-			/* Allow youtube and vimeo videos through as people usually want to see those. */
-			if ($isEmbed) {
-				$attributeValues = '';
-				foreach ($target->attributes as $attribute) {
-					$attributeValues .= $attribute->value . '|';
-				}
-				
-				/* First, check the elements attributes to see if any of them contain youtube or vimeo */
-				if (preg_match($this->regexps['video'], $attributeValues)) {
-					continue;
-				}
-
-				/* Then check the elements inside this element for the same. */
-				if (preg_match($this->regexps['video'], $target->innerHTML)) {
-					continue;
-				}
-			}
-			$target->remove();
-		}
-	}
-	
-	/**
-	* Clean an element of all tags of type "tag" if they look fishy.
-	* "Fishy" is an algorithm based on content length, classnames, 
-	* link density, number of images & embeds, etc.
-	*
-	* @param Dom\Element $e
-	* @param string $tag
-	* @return void
-	*/
-	public function cleanConditionally($e, $tag) {
-		if (!$this->flagIsActive(self::FLAG_CLEAN_CONDITIONALLY)) {
-			return;
-		}
-
-		/**
-		* Gather counts for other typical elements embedded within.
-		* Traverse backwards so we can remove nodes at the same time without effecting the traversal.
-		*
-		* TODO: Consider taking into account original contentScore here.
-		*/
-		foreach (array_reverse(iterator_to_array($e->getElementsByTagName($tag))) as $node) {
-			$weight = $this->getClassWeight($node);
-			$contentScore = ($node->hasAttribute('readability')) ? (int)$node->getAttribute('readability') : 0;
-			
-			$this->dbg('Cleaning Conditionally ' . $node->tagName . ' (' . $node->getAttribute('class') . ':' . $node->getAttribute('id') . ')' . (($node->hasAttribute('readability')) ? (' with score ' . $node->getAttribute('readability')) : ''));
-
-			if ($weight + $contentScore < 0) {
-				$node->remove();
-				continue;
-			}
-			$innerText = $this->getInnerText($node);
-			if (substr_count($innerText, ',') < 10) {
-				/**
-				* If there are not very many commas, and the number of
-				* non-paragraph elements is more than paragraphs or other ominous signs, remove the element.
-				**/
-				$p      = $node->getElementsByTagName('p')->length;
-				$img    = $node->getElementsByTagName('img')->length;
-				$li     = $node->getElementsByTagName('li')->length-100;
-				$input  = $node->getElementsByTagName('input')->length;
-				$a 		= $node->getElementsByTagName('a')->length;
-
-				$embedCount = 0;
-				foreach (array('embed', 'iframe') as $embedTag) {
-					foreach ($node->getElementsByTagName($embedTag) as $embed) {
-						if (preg_match($this->regexps['video'], (string)$embed->getAttribute('src'))) {
-							$embedCount++; 
-						}
-					}
-				}
-
-				$linkDensity   = $this->getLinkDensity($node, $innerText);
-				$contentLength = strlen($innerText);
-				$toRemove      = false;
-
-				if ($this->lightClean) {
-					$this->dbg('Light clean...');
-					if ( ($img > $p) && ($img > 4) ) {
-						$this->dbg(' more than 4 images and more image elements than paragraph elements');
-						$toRemove = true;
-					} else if ($li > $p && $tag != 'ul' && $tag != 'ol') {
-						$this->dbg(' too many <li> elements, and parent is not <ul> or <ol>');
-						$toRemove = true;
-					} else if ( $input > floor($p/3) ) {
-						$this->dbg(' too many <input> elements');
-						$toRemove = true; 
-					} else if ($contentLength < 10 && ($embedCount === 0 && ($img === 0 || $img > 2))) {
-						$this->dbg(' content length less than 10 chars, 0 embeds and either 0 images or more than 2 images');
-						$toRemove = true;
-					} else if($weight < 25 && $linkDensity > 0.2) {
-						$this->dbg(' weight smaller than 25 and link density above 0.2');
-						$toRemove = true;
-					} else if($a > 2 && ($weight >= 25 && $linkDensity > 0.5)) {
-						$this->dbg(' more than 2 links and weight above 25 but link density greater than 0.5');
-						$toRemove = true;
-					} else if($embedCount > 3) {
-						$this->dbg(' more than 3 embeds');
-						$toRemove = true;
-					}
-				} else {
-					$this->dbg('Standard clean...');
-					if ( $img > $p ) {
-						$this->dbg(' more image elements than paragraph elements');
-						$toRemove = true;
-					} else if ($li > $p && $tag != 'ul' && $tag != 'ol') {
-						$this->dbg(' too many <li> elements, and parent is not <ul> or <ol>');
-						$toRemove = true;
-					} else if ( $input > floor($p/3) ) {
-						$this->dbg(' too many <input> elements');
-						$toRemove = true; 
-					} else if ($contentLength < 25 && ($img === 0 || $img > 2) ) {
-						$this->dbg(' content length less than 25 chars and 0 images, or more than 2 images');
-						$toRemove = true;
-					} else if($weight < 25 && $linkDensity > 0.2) {
-						$this->dbg(' weight smaller than 25 and link density above 0.2');
-						$toRemove = true;
-					} else if($weight >= 25 && $linkDensity > 0.5) {
-						$this->dbg(' weight above 25 but link density greater than 0.5');
-						$toRemove = true;
-					} else if(($embedCount == 1 && $contentLength < 75) || $embedCount > 1) {
-						$this->dbg(' 1 embed and content length smaller than 75 chars, or more than one embed');
-						$toRemove = true;
-					}
-				}
-
-				if ($toRemove) {
-					$node->remove();
-				}
-			}
-		}
-	}
-
-	/**
-	* Clean out spurious headers from an Element. Checks things like classnames and link density.
-	*
-	* @param Dom\Element $e
-	* @return void
-	*/
-	public function cleanHeaders($e) {
-		for ($headerIndex = 1; $headerIndex < 3; $headerIndex++) {
-			foreach (array_reverse(iterator_to_array($e->getElementsByTagName('h' . $headerIndex))) as $header) {
-				if ($this->getClassWeight($header) < 0 || $this->getLinkDensity($header) > 0.33) {
-					$header->remove();
-				}
-			}
-		}
-	}
-
-	public function flagIsActive($flag) {
-		return ($this->flags & $flag) > 0;
-	}
-	
-	public function removeFlag($flag) {
-		$this->flags = $this->flags & ~$flag;
-	}
+    private const string UNLIKELY = '/combx|comment|community|disqus|extra|foot|header|menu|remark|rss|shoutbox|sidebar|sponsor|ad-break|agegate|pagination|pager|popup/i';
+    private const string MAYBE = '/and|article|body|column|main|shadow/i';
+    private const string POSITIVE = '/article|body|content|entry|hentry|main|page|attachment|pagination|post|text|blog|story/i';
+    private const string NEGATIVE = '/combx|comment|com-|contact|foot|footer|_nav|footnote|masthead|media|meta|outbrain|promo|related|scroll|shoutbox|sidebar|sponsor|shopping|tags|tool|widget/i';
+    private const string VIDEO = '!//(player\.|www\.)?(youtube\.com|vimeo\.com|viddler\.com|soundcloud\.com|twitch\.tv|openload\.co)!i';
+    private const string NO_FOOTNOTE = '/^\s*(\[?[a-z0-9]{1,2}\]?|^|edit|citation needed)\s*$/i';
+    /** The names of block elements start like this (and so do others, such as abbr, article and picture). */
+    private const string BLOCK = '(?:a|blockquote|dl|div|img|ol|p|pre|table|ul)';
+    /** Points for the element that holds the text. */
+    private const array POINTS = [
+        'div' => 5, 'pre' => 3, 'td' => 3, 'blockquote' => 3,
+        'address' => -3, 'ol' => -3, 'ul' => -3, 'dl' => -3, 'dd' => -3, 'dt' => -3, 'li' => -3, 'form' => -3,
+        'h1' => -5, 'h2' => -5, 'h3' => -5, 'h4' => -5, 'h5' => -5, 'h6' => -5, 'th' => -5,
+    ];
+    private const string SPACE = " \t\n\x0B\f\r";
+
+    public readonly Dom\HTMLDocument $dom;
+    /** The page's title without the name of the site, once grabArticle() was called. */
+    public private(set) string $title = '';
+    /** Each pass is less strict: 1 keeps what looks unlikely, 2 ignores names of classes, 3 keeps what looks fishy. */
+    private int $pass = 0;
+
+    public function __construct(string $html, private readonly string $url)
+    {
+        // Two or more <br> are a new paragraph. (Possessive: no limit to their number.)
+        $html = (string)preg_replace('/(?:<br[^>]*+>[ \n\r\t]*+){2,}+/i', '</p><p>', $html);
+        $this->dom = HtmlSanitizer::parse((string)preg_replace('/<(\/?)font[^>]*>/i', '<$1span>', $html));
+    }
+
+    /** Creates an element in no namespace, like the parsed ones. (XPath does not find others.) */
+    public function createElement(string $name): Dom\Element
+    {
+        return $this->dom->createElementNS(null, $name);
+    }
+
+    /** The article, or null if none was found. It is taken out of the page, and the rest of the page is changed. */
+    public function grabArticle(): ?Dom\Element
+    {
+        $root = $this->dom->documentElement;
+        if ($root === null) {
+            return null;
+        }
+        $this->removeScripts($this->dom);
+        $body = $this->dom->getElementsByTagName('body')->item(0);
+        if ($body === null) { // a page of frames
+            $body = $this->createElement('body');
+            $root->appendChild($body);
+        }
+        $original = $body->cloneNode(true);
+        $body->setAttribute('id', 'readabilityBody');
+        self::removeAll($this->dom->querySelectorAll('style'));
+        $this->title = $this->findTitle();
+
+        for ($page = $this->dom; $this->pass < 4; $this->pass++) {
+            $article = $this->grabFrom($page);
+            if (strlen(self::textOf($article)) >= 250) {
+                return $article;
+            }
+            $body->replaceChildren(...iterator_to_array($original->cloneNode(true)->childNodes));
+            $page = $body;
+        }
+        return null;
+    }
+
+    private function findTitle(): string
+    {
+        $whole = self::normalText($this->dom->getElementsByTagName('title')->item(0));
+        $headings = $this->dom->getElementsByTagName('h1');
+        $title = trim(match (true) {
+            preg_match('/ [\|\-] /', $whole) === 1 => self::withoutSite($whole, '/(.*)[\|\-] .*/', '/[^\|\-]*[\|\-](.*)/'),
+            str_contains($whole, ': ') => self::withoutSite($whole, '/.*:(.*)/', '/[^:]*[:](.*)/'),
+            (strlen($whole) > 150 || strlen($whole) < 15) && $headings->length === 1 => self::normalText($headings->item(0)),
+            default => $whole,
+        });
+        return substr_count($title, ' ') < 4 ? $whole : $title;
+    }
+
+    /** What $pattern finds in the title, or $other if that is less than three words. */
+    private static function withoutSite(string $title, string $pattern, string $other): string
+    {
+        $part = (string)preg_replace($pattern, '$1', $title);
+        return substr_count($part, ' ') < 2 ? (string)preg_replace($other, '$1', $title) : $part;
+    }
+
+    /** Most likely content, with what belongs to it, in a <div>. */
+    private function grabFrom(Dom\HTMLDocument|Dom\Element $page): Dom\Element
+    {
+        $top = $this->best($this->candidates($this->paragraphs($page)));
+        if ($top === null || $top->localName === 'body') {
+            $top = $this->wholePage($page instanceof Dom\Element ? $page : $page->documentElement);
+        }
+        $article = $this->createElement('div');
+        $article->setAttribute('id', 'readability-content');
+        $threshold = max(10, (int)$top->getAttribute('readability') * 0.2);
+        foreach (iterator_to_array($top->parentNode->childNodes ?? []) as $sibling) {
+            if ($sibling instanceof Dom\Element && self::belongsTo($top, $sibling, $threshold)) {
+                $block = $this->asBlock($sibling);
+                $block->removeAttribute('class');
+                $article->appendChild($block);
+            }
+        }
+        $this->prepArticle($article);
+        return $article;
+    }
+
+    /**
+     * Removes what is unlikely to be content, makes paragraphs of text that is in a <div>, and gives all paragraphs.
+     *
+     * @return list<Dom\Element>
+     */
+    private function paragraphs(Dom\HTMLDocument|Dom\Element $page): array
+    {
+        $paragraphs = [];
+        $element = $page->firstElementChild;
+        while ($element !== null) {
+            if ($this->pass < 1 && self::isUnlikely($element)) {
+                $next = self::after($element, $page);
+                $element->remove();
+                $element = $next;
+                continue;
+            }
+            $element = $element->localName === 'div' ? $this->withParagraphs($element) : $element;
+            if (in_array($element->localName, ['p', 'td', 'pre'], true)) {
+                $paragraphs[] = $element;
+            }
+            $element = $element->firstElementChild ?? self::after($element, $page);
+        }
+        return $paragraphs;
+    }
+
+    private static function isUnlikely(Dom\Element $element): bool
+    {
+        $names = $element->getAttribute('class') . $element->getAttribute('id');
+        return $element->localName !== 'body' && preg_match(self::UNLIKELY, $names) === 1 && preg_match(self::MAYBE, $names) !== 1;
+    }
+
+    /** The next element in $page that is not in $element. */
+    private static function after(Dom\Element $element, Dom\Node $page): ?Dom\Element
+    {
+        for ($node = $element; $node instanceof Dom\Element && $node !== $page; $node = $node->parentNode) {
+            if ($node->nextElementSibling !== null) {
+                return $node->nextElementSibling;
+            }
+        }
+        return null;
+    }
+
+    /** A <p> in place of a <div> without blocks, or else the <div> with its text in paragraphs. */
+    private function withParagraphs(Dom\Element $div): Dom\Element
+    {
+        if (!self::hasBlock($div)) {
+            $p = $this->createElement('p');
+            $p->append(...iterator_to_array($div->childNodes));
+            $div->replaceWith($p);
+            return $p;
+        }
+        foreach (iterator_to_array($div->childNodes) as $node) {
+            if ($node instanceof Dom\Text) {
+                $p = $this->createElement('p');
+                $p->textContent = $node->data;
+                $p->setAttribute('style', 'display: inline;');
+                $p->setAttribute('class', 'readability-styled');
+                $node->replaceWith($p);
+            }
+        }
+        return $div;
+    }
+
+    /** True if there is a block in $element, also one in a comment. */
+    private static function hasBlock(Dom\Element $element): bool
+    {
+        $nodes = iterator_to_array($element->childNodes, false);
+        while ($nodes !== []) { // not recursive: elements can be nested too deeply for that
+            $node = array_pop($nodes);
+            $isBlock = match (true) {
+                $node instanceof Dom\Element => preg_match('/^' . self::BLOCK . '/i', $node->localName) === 1,
+                $node instanceof Dom\Comment => preg_match('/<' . self::BLOCK . '/i', $node->data) === 1,
+                default => false,
+            };
+            if ($isBlock) {
+                return true;
+            }
+            array_push($nodes, ...$node->childNodes);
+        }
+        return false;
+    }
+
+    /**
+     * The elements with paragraphs in them, with points for the text: for its length and its commas.
+     *
+     * @param list<Dom\Element> $paragraphs
+     * @return list<Dom\Element>
+     */
+    private function candidates(array $paragraphs): array
+    {
+        $candidates = [];
+        foreach ($paragraphs as $paragraph) {
+            $text = self::normalText($paragraph);
+            $parent = $paragraph->parentNode;
+            if (!$parent instanceof Dom\Element || strlen($text) < 25) {
+                continue;
+            }
+            $points = 2 + substr_count($text, ',') + min(intdiv(strlen($text), 100), 3);
+            foreach ([[$parent, $points], [$parent->parentNode, $points / 2]] as [$element, $share]) {
+                if (!$element instanceof Dom\Element) {
+                    continue;
+                }
+                if (!$element->hasAttribute('readability')) {
+                    $this->rate($element);
+                    $candidates[] = $element;
+                }
+                $element->setAttribute('readability', (string)((float)$element->getAttribute('readability') + $share));
+            }
+        }
+        return $candidates;
+    }
+
+    /** Gives an element its first points. */
+    private function rate(Dom\Element $element): void
+    {
+        $element->setAttribute('readability', (string)((self::POINTS[$element->localName] ?? 0) + $this->weight($element)));
+    }
+
+    /**
+     * The candidate with the most points, after taking off some for links.
+     *
+     * @param list<Dom\Element> $candidates
+     */
+    private function best(array $candidates): ?Dom\Element
+    {
+        $best = null;
+        foreach ($candidates as $candidate) {
+            $points = (float)$candidate->getAttribute('readability') * (1 - self::linkDensity($candidate)) + 0.0; // not "-0"
+            $candidate->setAttribute('readability', (string)$points);
+            if ($best === null || $points > (int)$best->getAttribute('readability')) {
+                $best = $candidate;
+            }
+        }
+        return $best;
+    }
+
+    /** All of the page in a <div>, as copies: the <body> itself must not be in the article. */
+    private function wholePage(?Dom\Element $root): Dom\Element
+    {
+        $div = $this->createElement('div');
+        self::copyInto($div, $root);
+        $root?->replaceChildren($div);
+        $this->rate($div);
+        return $div;
+    }
+
+    /** True for the best candidate, and for a sibling with as many points as $threshold, or a paragraph of text. */
+    private static function belongsTo(Dom\Element $top, Dom\Element $sibling, float $threshold): bool
+    {
+        $class = (string)$top->getAttribute('class');
+        $bonus = $class !== '' && $sibling->getAttribute('class') === $class ? (int)$top->getAttribute('readability') * 0.2 : 0;
+        if ($sibling === $top || ($sibling->hasAttribute('readability') && (int)$sibling->getAttribute('readability') + $bonus >= $threshold)) {
+            return true;
+        }
+        if ($sibling->localName !== 'p') {
+            return false;
+        }
+        $text = self::normalText($sibling);
+        $density = self::linkDensity($sibling);
+        return strlen($text) > 80 ? $density < 0.25 : strlen($text) < 80 && $density === 0.0 && preg_match('/\.( |$)/', $text) === 1;
+    }
+
+    /** The element, or else a <div> with a copy of its content, so that it is not cleaned up as, say, a form. */
+    private function asBlock(Dom\Element $element): Dom\Element
+    {
+        if (in_array($element->localName, ['div', 'p'], true)) {
+            return $element;
+        }
+        $div = $this->createElement('div');
+        $div->setAttribute('id', (string)$element->getAttribute('id'));
+        self::copyInto($div, $element);
+        return $div;
+    }
+
+    private static function copyInto(Dom\Element $target, ?Dom\Element $source): void
+    {
+        foreach ($source->childNodes ?? [] as $node) {
+            $target->appendChild($node->cloneNode(true));
+        }
+    }
+
+    /** Cleans up an article: no styles, forms, objects, headings that are not about it, and so on. */
+    public function prepArticle(Dom\Element $article): void
+    {
+        foreach ($article->getElementsByTagName('*') as $element) {
+            $element->removeAttribute('style');
+        }
+        self::joinBreaks($article);
+        foreach (iterator_to_array($article->getElementsByTagName('p')) as $p) {
+            if ($p->getAttribute('class') === 'readability-styled') {
+                $p->replaceWith((string)$p->textContent); // see withParagraphs()
+            }
+        }
+        $this->cleanConditionally($article, 'form');
+        $this->clean($article, 'object');
+        $this->clean($article, 'h1');
+        $this->clean($article, 'iframe');
+        $this->cleanHeadings($article);
+        foreach (['table', 'ul', 'div'] as $name) {
+            $this->cleanConditionally($article, $name);
+        }
+        foreach (array_reverse(iterator_to_array($article->getElementsByTagName('p'))) as $p) {
+            if (self::textOf($p) === '' && $p->querySelector('img, embed, object, iframe') === null) {
+                $p->remove();
+            }
+        }
+        self::removeBreaksBeforeParagraphs($article);
+    }
+
+    private function cleanHeadings(Dom\Element $article): void
+    {
+        foreach (array_reverse(iterator_to_array($article->getElementsByTagName('h2'))) as $heading) {
+            if ($this->weight($heading) < 0 || self::linkDensity($heading) > 0.33) {
+                $heading->remove();
+            }
+        }
+    }
+
+    /** Makes one <br> of several with only white space between them, and removes the white space after it. */
+    private static function joinBreaks(Dom\Element $article): void
+    {
+        foreach (iterator_to_array($article->getElementsByTagName('br')) as $br) {
+            if ($br->parentNode === null || $br->hasAttributes()) {
+                continue; // one removed below, or one that the original does not match
+            }
+            while ($br->nextSibling !== null && self::isBreakOrSpace($br->nextSibling)) {
+                $br->parentNode->removeChild($br->nextSibling);
+            }
+            if ($br->nextSibling instanceof Dom\Text) {
+                $br->nextSibling->data = ltrim($br->nextSibling->data, self::SPACE);
+            }
+        }
+    }
+
+    private static function isBreakOrSpace(Dom\Node $node): bool
+    {
+        return match (true) {
+            $node instanceof Dom\Text => ltrim($node->data, self::SPACE) === '',
+            $node instanceof Dom\Element => $node->localName === 'br' && !$node->hasAttributes(),
+            default => false,
+        };
+    }
+
+    /** Removes a <br>, and the white space after it, before a <p> (or another element whose name starts with p). */
+    private static function removeBreaksBeforeParagraphs(Dom\Element $article): void
+    {
+        foreach (iterator_to_array($article->getElementsByTagName('br')) as $br) {
+            $gap = [$br];
+            $next = $br->nextSibling;
+            while ($next instanceof Dom\Text && ltrim($next->data, self::SPACE) === '') {
+                $gap[] = $next;
+                $next = $next->nextSibling;
+            }
+            if ($next instanceof Dom\Element && str_starts_with($next->localName, 'p')) {
+                self::removeAll($gap);
+            }
+        }
+    }
+
+    /** Removes all elements $name, except videos. */
+    public function clean(Dom\Element $article, string $name): void
+    {
+        foreach (array_reverse(iterator_to_array($article->getElementsByTagName($name))) as $element) {
+            $isVideo = in_array($name, ['iframe', 'object'], true)
+                && preg_match(self::VIDEO, implode('|', array_map(static fn(Dom\Attr $attribute) => $attribute->value, iterator_to_array($element->attributes, false))) . '|' . $element->innerHTML) === 1;
+            if (!$isVideo) {
+                $element->remove();
+            }
+        }
+    }
+
+    /** Removes the elements $name that look fishy. */
+    private function cleanConditionally(Dom\Element $article, string $name): void
+    {
+        if ($this->pass > 2) {
+            return;
+        }
+        foreach (array_reverse(iterator_to_array($article->getElementsByTagName($name))) as $element) {
+            $weight = $this->weight($element);
+            if ($weight + (int)$element->getAttribute('readability') < 0 || self::isFishy($element, $weight)) {
+                $element->remove();
+            }
+        }
+    }
+
+    /** Judges an element with few commas by its text, its links and what else is in it. */
+    private static function isFishy(Dom\Element $element, int $weight): bool
+    {
+        $text = self::normalText($element);
+        if (substr_count($text, ',') >= 10) {
+            return false;
+        }
+        $count = static fn(string $name): int => $element->getElementsByTagName($name)->length;
+        $videos = count(array_filter(
+            iterator_to_array($element->querySelectorAll('embed, iframe'), false),
+            static fn(Dom\Element $embed) => preg_match(self::VIDEO, (string)$embed->getAttribute('src')) === 1,
+        ));
+        $paragraphs = $count('p');
+        $images = $count('img');
+        $density = self::linkDensity($element, $text);
+        return in_array(true, [
+            $images > max($paragraphs, 4),
+            $element->localName !== 'ul' && $count('li') - 100 > $paragraphs,
+            $count('input') > intdiv($paragraphs, 3), // a form
+            strlen($text) < 10 && $videos === 0 && ($images === 0 || $images > 2),
+            $density > ($weight < 25 ? 0.2 : 0.5) && ($weight < 25 || $count('a') > 2), // mostly links
+            $videos > 3,
+        ], true);
+    }
+
+    /** Points for the names of an element's class and id, good or bad. */
+    private function weight(Dom\Element $element): int
+    {
+        if ($this->pass > 1) {
+            return 0;
+        }
+        $names = [(string)$element->getAttribute('class'), (string)$element->getAttribute('id')];
+        return 25 * (count((array)preg_grep(self::POSITIVE, $names)) - count((array)preg_grep(self::NEGATIVE, $names)));
+    }
+
+    /** How much of the text is links, from 0 to 1. */
+    private static function linkDensity(Dom\Element $element, ?string $text = null): float
+    {
+        $length = strlen($text ?? self::normalText($element));
+        $inLinks = 0;
+        foreach ($length === 0 ? [] : $element->getElementsByTagName('a') as $link) {
+            $inLinks += strlen(self::normalText($link));
+        }
+        return $inLinks / max($length, 1);
+    }
+
+    private static function textOf(?Dom\Node $node): string
+    {
+        return trim((string)$node?->textContent);
+    }
+
+    /** The text with single spaces. */
+    private static function normalText(?Dom\Node $node): string
+    {
+        return (string)preg_replace('/\s{2,}/', ' ', self::textOf($node));
+    }
+
+    public function removeScripts(Dom\HTMLDocument|Dom\Element $page): void
+    {
+        self::removeAll($page->querySelectorAll('script'));
+    }
+
+    /** @param iterable<Dom\Element|Dom\Text> $nodes not a live list */
+    private static function removeAll(iterable $nodes): void
+    {
+        foreach ($nodes as $node) {
+            $node->remove();
+        }
+    }
+
+    /**
+     * Lists the article's links at its end, and numbers them.
+     *
+     * @see http://www.roughtype.com/archives/2010/05/experiments_in.php
+     */
+    public function addFootnotes(Dom\Element $article): void
+    {
+        $list = $this->createElement('ol');
+        $list->setAttribute('id', 'readability-footnotes-list');
+        $number = 0;
+        foreach (iterator_to_array($article->getElementsByTagName('a')) as $link) {
+            $text = self::normalText($link);
+            if (str_contains((string)$link->getAttribute('class'), 'readability-DoNotFootnote') || preg_match(self::NO_FOOTNOTE, $text) === 1) {
+                continue;
+            }
+            $number++;
+            $list->appendChild($this->footnote($link, $text, $number));
+            $reference = $this->link("#readabilityFootnoteLink-$number", ['class' => 'readability-DoNotFootnote', 'style' => 'color: inherit;']);
+            $reference->append($this->superscript("[$number]"));
+            $link->after($reference);
+            $link->setAttribute('style', 'color: inherit; text-decoration: none;');
+            $link->setAttribute('name', "readabilityLink-$number");
+        }
+        if ($number > 0) {
+            $notes = $this->createElement('div');
+            $notes->setAttribute('id', 'readability-footnotes');
+            $notes->appendChild($this->createElement('h3'))->textContent = 'References';
+            $notes->appendChild($list);
+            $article->appendChild($notes);
+        }
+    }
+
+    /** A link back to $link in the article, a copy of it, and the host it goes to. */
+    private function footnote(Dom\Element $link, string $text, int $number): Dom\Element
+    {
+        $back = $this->link("#readabilityLink-$number", ['title' => 'Jump to Link in Article']);
+        $back->textContent = '^';
+        /** @var Dom\Element $copy */
+        $copy = $link->cloneNode();
+        $title = (string)$link->getAttribute('title');
+        $copy->textContent = $title === '' ? $text : $title;
+        $copy->setAttribute('name', "readabilityFootnoteLink-$number");
+        $note = $this->createElement('li');
+        $note->append($this->superscript($back), ' ', $copy);
+        $host = (string)parse_url((string)$link->getAttribute('href'), PHP_URL_HOST);
+        $host = $host === '' ? (string)parse_url($this->url, PHP_URL_HOST) : $host;
+        if ($host !== '') {
+            $note->appendChild($this->createElement('small'))->textContent = " ($host)";
+        }
+        return $note;
+    }
+
+    /** @param array<string, string> $attributes */
+    private function link(string $href, array $attributes): Dom\Element
+    {
+        $link = $this->createElement('a');
+        foreach (['href' => $href] + $attributes as $name => $value) {
+            $link->setAttribute($name, $value);
+        }
+        return $link;
+    }
+
+    private function superscript(Dom\Element|string $content): Dom\Element
+    {
+        $sup = $this->createElement('sup');
+        $sup->append($content);
+        $small = $this->createElement('small');
+        $small->appendChild($sup);
+        return $small;
+    }
 }

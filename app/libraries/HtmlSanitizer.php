@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /**
  * Parsing and serialization of HTML: the one parser entry point of the application, and the XSS filter.
  *
@@ -70,26 +72,11 @@ final class HtmlSanitizer
 		'poster' => array('http', 'https'),
 	);
 
-	/**
-	 * Parse an HTML document, or a fragment (which ends up in its <body>), from UTF-8. $parser 'libxml' uses
-	 * libxml's HTML 4 parser, for site rules that ask for it, and imports the result; anything else (html5php,
-	 * html5lib) is the HTML5 parser.
-	 */
-	public static function parse(string $html, string $parser = 'html5php'): Dom\HTMLDocument
+	/** Parse an HTML document, or a fragment (which ends up in its <body>), from UTF-8. */
+	public static function parse(string $html): Dom\HTMLDocument
 	{
-		if ($parser !== 'libxml') {
-			// The encoding is given, so that a <meta charset> in a page already converted to UTF-8 is ignored.
-			return Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR | Dom\HTML_NO_DEFAULT_NS, 'UTF-8');
-		}
-		$legacy = new DOMDocument();
-		$legacy->preserveWhiteSpace = false;
-		// libxml assumes Latin-1 without a declared character set, so non-ASCII goes in as numeric references.
-		@$legacy->loadHTML(mb_encode_numericentity(trim($html) === '' ? '<html></html>' : $html, array(0x80, 0x10FFFF, 0, 0x1FFFFF), 'UTF-8'));
-		$doc = Dom\HTMLDocument::createEmpty();
-		if ($legacy->documentElement !== null) {
-			$doc->appendChild($doc->importLegacyNode($legacy->documentElement, true));
-		}
-		return $doc;
+		// The encoding is given, so that a <meta charset> in a page already converted to UTF-8 is ignored.
+		return Dom\HTMLDocument::createFromString($html, LIBXML_NOERROR | Dom\HTML_NO_DEFAULT_NS, 'UTF-8');
 	}
 
 	/** The <body> of a document from parse(), or its root element if it has none. */
@@ -121,20 +108,13 @@ final class HtmlSanitizer
 		}
 		while ($stack) {
 			list($src, $parent) = array_pop($stack);
-			switch ($src->nodeType) {
-				case XML_TEXT_NODE:
-				case XML_CDATA_SECTION_NODE:
-					$parent->appendChild($out->createTextNode($src->data));
-					continue 2;
-				case XML_COMMENT_NODE:
-					if (!$safe) $parent->appendChild($out->createComment($src->data));
-					continue 2;
-				case XML_ELEMENT_NODE:
-					$into = $safe ? self::safeCopy($src, $out, $parent) : self::copy($src, $out, $parent);
-					if ($into !== null) {
-						for ($child = $src->lastChild; $child !== null; $child = $child->previousSibling) $stack[] = array($child, $into);
-					}
+			if ($src instanceof Dom\Text) {
+				$parent->appendChild($out->createTextNode($src->data));
+			} elseif ($src instanceof Dom\Comment && !$safe) {
+				$parent->appendChild($out->createComment($src->data));
 			}
+			$into = $src instanceof Dom\Element ? ($safe ? self::safeCopy($src, $out, $parent) : self::copy($src, $out, $parent)) : null;
+			for ($child = $into === null ? null : $src->lastChild; $child !== null; $child = $child->previousSibling) $stack[] = array($child, $into);
 		}
 		return $root->innerHTML;
 	}
@@ -196,14 +176,18 @@ final class HtmlSanitizer
 		return $el;
 	}
 
-	/** True if $url is relative or has one of $schemes, as a browser's URL parser reads it. */
+	/**
+	 * True if $url is relative or has one of $schemes, as a browser's URL parser reads it.
+	 *
+	 * @param list<string> $schemes
+	 */
 	private static function allowedUrl(string $url, array $schemes): bool
 	{
 		// The URL parser ignores leading and trailing C0 controls and spaces, and removes tabs and newlines.
 		$url = str_replace(array("\t", "\n", "\r"), '', trim($url, "\x00..\x20"));
 		// No legitimate URL has another control character in it: drop it rather than guess how it is read.
-		if (preg_match('/[\x00-\x1f\x7f]/', $url)) return false;
-		if (!preg_match('/^([a-z][a-z0-9+.\-]*):/i', $url, $m)) return true;
+		if (preg_match('/[\x00-\x1f\x7f]/', $url) === 1) return false;
+		if (preg_match('/^([a-z][a-z0-9+.\-]*):/i', $url, $m) !== 1) return true;
 		return in_array(strtolower($m[1]), $schemes, true);
 	}
 }

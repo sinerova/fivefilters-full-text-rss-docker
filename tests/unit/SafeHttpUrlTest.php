@@ -159,23 +159,6 @@ final class SafeHttpUrlTest extends TestCase
         $this->assertFalse(SafeHttpUrl::resolve('http://mixed-v6.example/'));
     }
 
-    public function testLegacyUnpinnableTransportsAreDisabled(): void
-    {
-        try {
-            new HumbleHttpAgent(null, HumbleHttpAgent::METHOD_FILE_GET_CONTENTS);
-            $this->fail('METHOD_FILE_GET_CONTENTS must be rejected');
-        } catch (\InvalidArgumentException $e) {
-            $this->assertStringContainsString('METHOD_CURL_MULTI', $e->getMessage());
-        }
-
-        try {
-            new HumbleHttpAgent(null, HumbleHttpAgent::METHOD_REQUEST_POOL);
-            $this->fail('METHOD_REQUEST_POOL must be rejected');
-        } catch (\InvalidArgumentException $e) {
-            $this->assertStringContainsString('METHOD_CURL_MULTI', $e->getMessage());
-        }
-    }
-
     public function testHostCacheDeduplicatesDnsLookupsWhileEnforcingUrlValidation(): void
     {
         $lookups = 0;
@@ -206,7 +189,6 @@ final class SafeHttpUrlTest extends TestCase
      */
     public function testBackslashLinkResolvesToAnotherHostThatTheChecksSee(): void
     {
-        require_once FTR_APP_DIR . '/libraries/HostList.php';
         $evil = Uri\WhatWg\Url::parse('\\\\evil.com\\x', Uri\WhatWg\Url::parse('http://127.0.0.1:8082/page'))->toAsciiString();
         $this->assertSame('http://evil.com/x', $evil);
         $this->assertFalse(HostList::urlMatches($evil, array('127.0.0.1')), 'not in allowed_hosts');

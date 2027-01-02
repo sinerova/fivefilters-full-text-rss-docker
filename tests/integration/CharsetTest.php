@@ -44,17 +44,46 @@ final class CharsetTest extends TestCase
         $this->assertStringContainsString($expected, html_entity_decode((string)reset($items), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
+    /** @return array<string, array{string, string, string}> Content-Type, rest of the XML declaration, title in the feed's character set */
+    public static function feeds(): array
+    {
+        $latin1 = "Caf\xE9";
+        return [
+            'UTF-8, not named' => ['text/xml', '', 'Café'],
+            'UTF-8, declared' => ['application/rss+xml', ' encoding="utf-8"', 'Café'],
+            'latin1 in the header' => ['application/rss+xml; charset=iso-8859-1', '', $latin1],
+            'latin1 in the header, quoted' => ['application/xml; charset="ISO-8859-1"', '', $latin1],
+            'latin1 in the header of a feed sent as HTML' => ['text/html; charset=iso-8859-1', '', $latin1],
+            'latin1, declared' => ['application/rss+xml', ' encoding="iso-8859-1"', $latin1],
+            'unknown name in the header' => ['application/rss+xml; charset=none', ' encoding="utf-8"', 'Café'],
+            'wrong name in the header of another type' => ['application/octet-stream; charset=iso-8859-1', ' encoding="utf-8"', 'Café'],
+            'wrong name in the header of plain text' => ['text/plain; charset=iso-8859-1', '', 'Café'],
+        ];
+    }
+
+    #[DataProvider('feeds')]
+    public function testFeedIsReadInItsCharacterSet(string $type, string $declaration, string $title): void
+    {
+        $url = self::fixtureUrl('/charset-feed.xml?') . http_build_query(['type' => $type, 'declaration' => $declaration, 'title' => $title]);
+        $rss = simplexml_load_string(self::render($url, ['accept' => 'feed']));
+        $this->assertNotFalse($rss);
+        $this->assertSame('Café', (string)$rss->channel->title);
+    }
+
+    /** The fixture server cannot send two Content-Type headers, or one without a space. */
+    public function testFeedCharacterSetIsThatOfTheLastContentTypeHeader(): void
+    {
+        $xml = '(?:application|text)/(?:xml|html|[^;\s]*\+xml)';
+        $this->assertSame('windows-1251', Charset::named("Content-Type: text/plain; charset=iso-8859-1\r\nContent-Type: application/rss+xml; charset=windows-1251\r\n", $xml));
+        $this->assertSame('windows-1251', Charset::named("X: y\r\ncontent-type:application/rss+xml;x=1; charset=\" windows-1251 \"\r\n", $xml));
+        $this->assertNull(Charset::named("Content-Type: text/xml; charset=utf-8\r\nContent-Type: text/plain; charset=iso-8859-1\r\n", $xml));
+        $this->assertNull(Charset::named("Content-Type: text/xml\r\n", $xml));
+    }
+
     /** PHP's header() adds the space, so the fixture server cannot send such a header. */
     public function testContentTypeHeaderWithoutASpaceIsRead(): void
     {
-        $code = '';
-        $source = file_get_contents(FTR_APP_DIR . '/makefulltextfeed.php');
-        foreach (['convert_to_utf8', 'convert_charset_to_utf8', 'guess_charset'] as $function) {
-            $this->assertSame(1, preg_match('/^function ' . $function . '\(.*?^\}/ms', $source, $m));
-            $code .= $m[0] . "\n";
-        }
-        $convert = eval('namespace CharsetTest; function debug($m) {} ' . $code . 'return convert_to_utf8(...);');
-        $this->assertSame('При', $convert("\xCF\xF0\xE8", "HTTP/1.1 200 OK\r\nContent-Type:text/html;charset=windows-1251\r\nServer: x"));
-        $this->assertSame('При', $convert("\xCF\xF0\xE8", "HTTP/1.1 302 Found\r\nContent-Type: text/html; charset=utf-8\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html; charset=windows-1251\r\n"));
+        $this->assertSame('При', Charset::toUtf8("\xCF\xF0\xE8", "HTTP/1.1 200 OK\r\nContent-Type:text/html;charset=windows-1251\r\nServer: x"));
+        $this->assertSame('При', Charset::toUtf8("\xCF\xF0\xE8", "HTTP/1.1 302 Found\r\nContent-Type: text/html; charset=utf-8\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html; charset=windows-1251\r\n"));
     }
 }

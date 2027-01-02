@@ -30,6 +30,4 @@ Updating Site Patterns
 
 Site patterns are used by Full-Text RSS to improve extraction for certain sites. These are simple text files which are updated more frequently than the Full-Text RSS software itself. 
 
-To make sure your copy of Full-Text RSS is using the latest site patterns, We've created a simple tool to help you get the latest copy of these site patterns from FiveFilters.org. To use it, access the admin/ folder in your browser and follow the instructions.
-
-Alternatively, you can download the latest set of site config files via GitHub: https://github.com/fivefilters/ftr-site-config
+This modified version has the site patterns in its Docker image: use a newer image to update them. You can also download the latest set of site config files via GitHub: https://github.com/fivefilters/ftr-site-config

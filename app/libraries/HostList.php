@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /**
  * Host name matching for the allowed_hosts option.
  *
@@ -6,31 +8,32 @@
  * (comparison at label boundaries, never a substring match). Case, a trailing dot
  * and IDN spelling are ignored.
  */
-final class HostList {
-	public static function normalise($host) {
-		$host = strtolower(rtrim(trim((string)$host), '.'));
-		if (preg_match('/[^\x00-\x7f]/', $host)) {
-			$host = Uri\WhatWg\Url::parse('http://'.$host.'/')?->getAsciiHost() ?? $host;
-		}
-		return $host;
-	}
+final class HostList
+{
+    public static function normalise(string $host): string
+    {
+        $host = strtolower(rtrim(trim($host), '.'));
+        $isAscii = preg_match('/[^\x00-\x7f]/', $host) !== 1;
+        return ($isAscii ? null : Uri\WhatWg\Url::parse("http://$host/")?->getAsciiHost()) ?? $host;
+    }
 
-	/** @param string[] $list */
-	public static function matches($host, array $list) {
-		$host = self::normalise($host);
-		if ($host === '') return false;
-		foreach ($list as $entry) {
-			$entry = ltrim(self::normalise($entry), '.');
-			if ($entry === '') continue;
-			if ($host === $entry) return true;
-			if (strlen($host) > strlen($entry) && substr($host, -strlen($entry) - 1) === '.'.$entry) return true;
-		}
-		return false;
-	}
+    /** @param list<string> $list */
+    public static function matches(string $host, array $list): bool
+    {
+        $host = self::normalise($host);
+        return $host !== '' && array_any($list, static function (string $entry) use ($host): bool {
+            $entry = ltrim(self::normalise($entry), '.');
+            return $entry !== '' && str_ends_with(".$host", ".$entry");
+        });
+    }
 
-	/** True if the URL's host is covered by $list. URLs without a host never match. */
-	public static function urlMatches($url, array $list) {
-		$host = parse_url((string)$url, PHP_URL_HOST);
-		return is_string($host) && self::matches($host, $list);
-	}
+    /**
+     * True if the URL's host is covered by $list. URLs without a host never match.
+     *
+     * @param list<string> $list
+     */
+    public static function urlMatches(string $url, array $list): bool
+    {
+        return self::matches((string)parse_url($url, PHP_URL_HOST), $list);
+    }
 }

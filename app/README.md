@@ -23,9 +23,12 @@ If want a managed, hosted API instead, [see our plans](https://rapidapi.com/five
 
 ### Configuration (optional)
 
-1. Save a copy of config.php as custom_config.php and edit custom_config.php
+Write a file custom_config.php, next to config.php, with the options you want to change only. They are described in config.php, which must not be copied or changed.
 
-2. If you decide to enable caching, make sure the cache folder (and its 2 sub folders) is writable. (You might need to change the permissions of these folders to 777 through your FTP client.)
+	<?php
+	$options->max_entries = 50;
+
+The cache folder and its 2 sub folders must be writable for PHP.
 
 ### Site-specific extraction rules
 
