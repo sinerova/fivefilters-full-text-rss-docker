@@ -2,7 +2,6 @@
 
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/JsonLd.php';
 
 /** JSON-LD title/author/date extraction (3.9.7, with the 3.9.9 and 3.9.10 fixes). */
 final class JsonLdTest extends TestCase

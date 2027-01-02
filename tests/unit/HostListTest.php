@@ -3,7 +3,6 @@
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/HostList.php';
 
 /** allowed_hosts matching: exact host or subdomain at a label boundary, never a substring. */
 final class HostListTest extends TestCase

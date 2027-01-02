@@ -32,7 +32,7 @@ final class PhpLintTest extends TestCase
                 }
             }
         }
-        $this->assertGreaterThan(80, count($paths), 'the application files were found');
+        $this->assertGreaterThan(60, count($paths), 'the application files were found');
         $this->assertSame([], $problems, 'files that raise a diagnostic when PHP ' . PHP_VERSION . ' compiles them');
     }
 

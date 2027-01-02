@@ -60,7 +60,12 @@ RUN set -eux; \
 # target's base image has.
 FROM --platform=$BUILDPLATFORM ${PHP_IMAGE} AS php-build
 COPY --from=php-target /out/ /target/
-RUN set -eux; \
+# PHP_CCACHE=1 compiles with ccache, for a machine that builds more than once. Its cache is a cache mount: it stays on
+# that machine and is in no layer. When the base image's digest changes but not its PHP version, the same source files
+# compile again with the same compiler, and ccache returns the same objects. Off by default, and so in CI and releases:
+# they start without a cache, and filling one makes the compile slower.
+ARG PHP_CCACHE=0
+RUN --mount=type=cache,id=ftr-php-ccache,target=/ccache set -eux; \
     # One image digest for every platform: the build platform's base image has the same PHP and flags.\
     test "$(cat /target/env)" = "$(printf '%s\n' "$PHP_VERSION" "$PHP_CFLAGS" "$PHP_CPPFLAGS" "$PHP_LDFLAGS")"; \
     arch="$(cat /target/arch)"; \
@@ -113,7 +118,17 @@ RUN set -eux; \
     eval "$cmd"; \
     # The same build as "make": the Zend VM, the largest file, first, so that the build does not wait for it at\
     # the end.\
-    make -j "$(nproc)" Zend/zend_execute.lo all; \
+    # Only make uses ccache, by its links in PATH, so configure and what PHP records about its build stay the same.\
+    # It identifies the compiler by content, not by date, and runs the real one (or the cross compiler) after it in PATH.\
+    make_path="$PATH"; \
+    if [ "$PHP_CCACHE" = 1 ]; then \
+        apt-get install -y --no-install-recommends ccache; \
+        export CCACHE_DIR=/ccache CCACHE_COMPILERCHECK=content CCACHE_MAXSIZE=500M; \
+        make_path="/usr/lib/ccache:$PATH"; \
+        ccache --zero-stats; \
+    fi; \
+    PATH="$make_path" make -j "$(nproc)" Zend/zend_execute.lo all; \
+    if [ "$PHP_CCACHE" = 1 ]; then ccache --show-stats; fi; \
     mkdir -p /out/usr/local/bin /out/usr/local/sbin "/out$ext_dir" /meta; \
     install -m 0755 sapi/cli/php scripts/php-config /out/usr/local/bin/; \
     install -m 0755 sapi/fpm/php-fpm /out/usr/local/sbin/; \
@@ -279,14 +294,12 @@ COPY --chown=root:root --chmod=0644 docker/SOURCE-CODE.txt /usr/local/share/doc/
 COPY --chown=root:root --chmod=u=rwX,go=rX app/ /var/www/html/
 # After app/: the site rules replace the placeholder files in app/site_config/standard/.
 COPY --from=siteconfig --chown=root:root --chmod=u=rwX,go=rX /ftr-site-config/ /var/www/html/site_config/standard/
-COPY --chown=root:root --chmod=0644 docker/custom_config.php /var/www/html/custom_config.php
 
 WORKDIR /var/www/html
-# Only cache/ and site_config/custom/ are writable by www-data; code and standard rules stay root-owned go-w.
-RUN mkdir -p /var/www/html/cache/rss /var/www/html/cache/rss-with-key /var/www/html/site_config/custom && \
-    chown -R www-data:www-data /var/www/html/cache /var/www/html/site_config/custom && \
-    chmod 0750 /var/www/html/cache /var/www/html/cache/rss /var/www/html/cache/rss-with-key && \
-    chmod 0755 /var/www/html/site_config/custom
+# Only cache/ is writable by www-data; code and site rules stay root-owned go-w.
+RUN mkdir -p /var/www/html/cache/rss /var/www/html/cache/rss-with-key && \
+    chown -R www-data:www-data /var/www/html/cache && \
+    chmod 0750 /var/www/html/cache /var/www/html/cache/rss /var/www/html/cache/rss-with-key
 
 USER www-data
 # The configurations, checked as the user that runs them. nginx -t leaves its pid file and temporary

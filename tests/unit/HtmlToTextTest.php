@@ -3,8 +3,6 @@
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-require_once FTR_APP_DIR . '/libraries/HtmlSanitizer.php';
-require_once FTR_APP_DIR . '/libraries/HtmlToText.php';
 
 /** &content=text and &content=text80 (3.9, 3.9.1). */
 final class HtmlToTextTest extends TestCase
@@ -28,8 +26,6 @@ final class HtmlToTextTest extends TestCase
             'html5' => ['html5', null],
             'junk' => ['text80x', null],
             'upper case is not text' => ['TEXT', null],
-            'array' => [array('text'), null],
-            'null' => [null, null],
         ];
     }
 

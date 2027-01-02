@@ -5,7 +5,7 @@
  *   php tests/bench.php [--runs=10] [--articles=25] [--port=8083] [--json]
  *
  * Run it on the PHP of the image (see tests/README.md). It serves the pages from a local PHP server and runs the
- * endpoint in child processes against a staged copy of app/ with the shipped custom_config.php, with caching
+ * endpoint in child processes against a staged copy of app/, with caching
  * off and the default request parameters (no language detection, the default parser, the XSS filter on).
  * OPcache's file cache is on, so that compiling the scripts is not counted, as under PHP-FPM.
  *
@@ -49,8 +49,7 @@ file_put_contents("$work/site/feed.xml", '<?xml version="1.0" encoding="UTF-8"?>
     . "<link>http://127.0.0.1:$port/</link><description>Bench</description>$items</channel></rss>");
 
 copyTree("$root/app", "$work/app");
-copy("$root/docker/custom_config.php", "$work/app/custom_config.php");
-file_put_contents("$work/app/custom_config.php", "\n\$options->caching = false;\n\$options->debug = true;\n", FILE_APPEND);
+file_put_contents("$work/app/custom_config.php", "<?php\n\$options->caching = false;\n\$options->debug = true;\n");
 
 $server = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$work/site"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, null, ['PHP_CLI_SERVER_WORKERS' => '4']);
 for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) {

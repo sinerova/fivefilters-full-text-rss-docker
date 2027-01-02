@@ -4,7 +4,11 @@
     "license": "AGPL-3.0-or-later",
     "type": "project",
     "require-dev": {
-        "phpunit/phpunit": "^13.5"
+        "phpstan/phpstan": "^2.4",
+        "phpstan/phpstan-strict-rules": "^2.1",
+        "phpunit/phpunit": "^13.5",
+        "shipmonk/dead-code-detector": "^1.6",
+        "spaze/phpstan-disallowed-calls": "^4.15"
     },
     "config": {
         "sort-packages": true,

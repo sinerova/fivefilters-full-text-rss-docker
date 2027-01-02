@@ -14,7 +14,7 @@ A hardened, self-hosted Docker image of [FiveFilters Full-Text RSS](https://www.
 
 [Quick start](#quick-start) · [Usage](#usage) · [FreshRSS](#use-it-with-freshrss) · [Configuration](docs/CONFIGURATION.md) · [Security](docs/HARDENING.md) · [License](#license)
 
-<img src="docs/screenshot.png" alt="The Full-Text RSS web UI: enter a feed or page URL, choose options, and create a full-text feed" width="760">
+<img src="docs/screenshot.png" alt="The Full-Text RSS page: a field for the address of a feed or web page, a button that creates the feed, and the feed options" width="760">
 
 </div>
 
@@ -64,8 +64,7 @@ Then open <http://localhost:8080>.
 | --- | --- |
 | `/makefulltextfeed.php?url=<feed or page>` | A full-text RSS 2.0 feed |
 | `/extract.php?url=<page>` | The extracted article, as JSON |
-| `/` | A web UI that builds feed URLs for you |
-| `/admin/` | The admin area, off unless `FTR_ADMIN_PASSWORD` is set |
+| `/` | A form that makes a feed for you |
 
 ```text
 http://localhost:8080/makefulltextfeed.php?url=https://example.org/feed.xml&max=10
@@ -81,30 +80,29 @@ All parameters: [Request parameters](docs/CONFIGURATION.md#request-parameters). 
 2. FreshRSS blocks private addresses by default. Allow this one service on the FreshRSS container with `INTERNAL_HOST_ALLOWLIST=<feed-container>:8080`. Don't use `*` or a whole subnet: that turns off FreshRSS's own SSRF protection.
 3. Subscribe to `http://<feed-container>:8080/makefulltextfeed.php?url=<feed-url>`. Use the container name, not `127.0.0.1`.
 
-Feeds have 10 items by default and 25 at most. A blocked feed URL shows in FreshRSS as an error, `This URL cannot be fetched`. Tested with `freshrss/freshrss:edge`.
+Feeds have 10 items by default and 25 at most. A blocked feed URL shows in FreshRSS as an error, `This URL cannot be fetched`. Tested with FreshRSS 1.31.1.
 
 ## Configuration
 
-Most setups only need these environment variables:
+Most setups need none of these environment variables:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `FTR_ADMIN_PASSWORD` | empty | Password for `/admin/`. Empty disables the admin area. Use a long random value. |
 | `ftr_allowed_hosts` | empty | Comma-separated hosts (with their subdomains) the service may fetch. Empty allows any public host. |
-| `ftr_<option>` | | Any other scalar option from [`app/config.php`](app/config.php), such as `ftr_max_entries`. |
+| `ftr_<option>` | | Any other option of [`app/config.php`](app/config.php) that is not a list, such as `ftr_max_entries`. |
 
 | Path in the container | Purpose |
 | --- | --- |
 | `/var/www/html/cache` | Cache (volume). Safe to delete. |
-| `/var/www/html/site_config/custom` | Your own site rules (`./custom`). |
+| `/var/www/html/site_config/custom` | Your own site rules (`./custom`), read-only. See [Site rules](docs/CONFIGURATION.md#site-rules). |
 
 Everything else, including the shipped security settings, limits and timeouts: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Security
 
-Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding and each connection checked against it, each redirect checked again, TLS verified, and responses capped at 10 MiB. nginx and PHP-FPM run unprivileged, scripts are stripped from output, and the admin area is off by default.
+Every outbound request goes through one guard, [`SafeHttpUrl.php`](app/libraries/SafeHttpUrl.php): `http` and `https` only, public addresses only, DNS pinned against rebinding and each connection checked against it, each redirect checked again, TLS verified, and responses capped at 10 MiB. nginx and PHP-FPM run unprivileged, and scripts are stripped from output.
 
-The details and the known limitations, including a SimplePie advisory that has not been ruled out, are in [docs/HARDENING.md](docs/HARDENING.md).
+The details and the known limitations are in [docs/HARDENING.md](docs/HARDENING.md).
 
 ## Coming from heussd/fivefilters-full-text-rss-docker?
 
@@ -112,7 +110,7 @@ This is a maintained fork of that discontinued image, which ran PHP 5 as root. S
 
 - The container listens on port **8080**, and `compose.yml` publishes it on `127.0.0.1` only.
 - The cache volume is mounted at `/var/www/html/cache` (it was `.../cache/rss`). `./custom` is unchanged.
-- Feeds have 10 items by default and 25 at most (they had 200 and 1000), and JSONP is off.
+- Feeds have 10 items by default and 25 at most (they had 200 and 1000), and JSONP is gone.
 
 Full list, and every change from upstream: [docs/MIGRATION.md](docs/MIGRATION.md).
 

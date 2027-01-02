@@ -4,6 +4,12 @@
 # asks both to finish their requests and stop (SIGQUIT), and exits with 0.
 set -u
 
+# The image takes no command. Without this, "docker run IMAGE php -v" would start the servers and never return.
+if [ "$#" -gt 0 ]; then
+    echo "entrypoint: this image takes no command (got: $*). To run a program in it: docker run --rm --entrypoint PROGRAM IMAGE [ARGUMENTS]" >&2
+    exit 64
+fi
+
 stopping=0
 trap 'stopping=1' TERM INT
 

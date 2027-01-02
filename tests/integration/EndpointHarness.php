@@ -1,8 +1,8 @@
 <?php
 
 /**
- * Runs an endpoint of the application in a child PHP process, against a staged copy of app/ with the shipped
- * custom_config.php, the way FeedOutputTest does. A child process keeps the endpoint's globals and exit()
+ * Runs an endpoint of the application in a child PHP process, against a staged copy of app/, the way
+ * FeedOutputTest does. A child process keeps the endpoint's globals and exit()
  * away from the suite. Fails the test on any PHP diagnostic the endpoint logs, and skips it when the fixture
  * server is not running.
  */
@@ -20,7 +20,6 @@ trait EndpointHarness
             $target = $dir . substr($e->getPathname(), strlen(FTR_APP_DIR));
             $e->isDir() ? mkdir($target) : copy($e->getPathname(), $target);
         }
-        copy(dirname(FTR_APP_DIR) . '/docker/custom_config.php', $dir . '/custom_config.php');
         self::$staged = $dir;
         self::$errorLog = $dir . '.log';
     }
@@ -76,8 +75,8 @@ trait EndpointHarness
         $rules === null ? @unlink($file) : file_put_contents($file, $rules);
     }
 
-    /** Output of makefulltextfeed.php for ?url=$url plus $params. */
-    private static function render(string $url, array $params = []): string
+    /** Output of an endpoint for ?url=$url plus $params. */
+    private static function render(string $url, array $params = [], string $endpoint = 'makefulltextfeed.php'): string
     {
         $script = tempnam(sys_get_temp_dir(), 'ftr');
         $app = var_export(self::$staged, true);
@@ -89,9 +88,9 @@ require {$app} . '/libraries/SafeHttpUrl.php';
 SafeHttpUrl::\$testAllowedHosts = {$allowed};
 \$_GET = \$_REQUEST = {$query};
 \$_SERVER['HTTP_HOST'] = \$_SERVER['SERVER_NAME'] = 'localhost';
-\$_SERVER['SCRIPT_NAME'] = \$_SERVER['REQUEST_URI'] = '/makefulltextfeed.php';
+\$_SERVER['SCRIPT_NAME'] = \$_SERVER['REQUEST_URI'] = '/{$endpoint}';
 chdir({$app});
-include {$app} . '/makefulltextfeed.php';
+include {$app} . '/{$endpoint}';
 PHP);
         $cmd = escapeshellarg(PHP_BINARY) . ' -d display_errors=0 -d error_reporting=E_ALL -d log_errors=1 -d error_log='
             . escapeshellarg(self::$errorLog) . ' ' . escapeshellarg($script) . ' 2>/dev/null';
